@@ -76,20 +76,18 @@ Ordem: `broker_url` da resposta do token → `broker_url` da entrada do provedor
 
 Os comandos usam o broker gravado na sessão e nunca o resolvem de novo: a sessão diz onde foi aberta. `MANAGER_PROXY_URL` fica neste change a pedido do usuário; pelo contrato rev3 todo provedor traz `broker_url`, então na prática a variável é reserva e a documentação a descreve assim.
 
-### D5 — Identidade pelo `/me`, sessão sem perfil
+### D5 — Identidade pelo `/me`, sessão composta e sem perfil
 
-`BrokerIdentityPort.whoami(broker_url, access_token) -> BrokerIdentity` (`user_name`, `user_email`, `user_groups`). A sessão passa a ser:
+`UserIdentityPort.whoami(broker_url, access_token) -> UserIdentity` (`name`, `email`, `groups`; o adapter traduz `user_name`, `user_email`, `user_groups`). A sessão não copia campos: ela é composta pelo que o login produziu.
 
-| Campo | Origem |
+| Campo da sessão | O que é |
 |---|---|
-| `accessToken`, `tokenType`, `expiresIn`, `expiresAt` | resposta do token |
-| `scope` (opcional) | `scope` da resposta do token, senão o `scope` do provedor `browser`, senão ausente |
-| `userName`, `userEmail`, `userGroups` | `/me` |
-| `authProvider`, `providerType` | provedor escolhido |
-| `brokerUrl` | D4 |
-| `refreshToken` (opcional) | resposta do token; só o `browser` costuma trazer |
+| `provider: AuthProvider` | a entrada escolhida do `/providers` (`name`, `type`, `isDefault`, `brokerUrl`; `issuer`, `clientId`, `scope` no `browser`) |
+| `token: IssuedToken` | a resposta do `/oauth2/token` (`accessToken`, `tokenType`, `expiresIn`, `expiresAt` calculado ao receber; `scope`, `refreshToken`, `brokerUrl` quando vierem; `idToken` conferido no login e excluído da gravação) |
+| `identity: UserIdentity` | a resposta do `/me` |
+| `brokerUrl` | o broker resolvido (D4); o único que os comandos leem |
 
-Saem `profile` e `adminAccessToken`. Arquivo gravado antes deste change falha a validação do modelo e é tratado como ausente, como já acontece com formatos antigos. `userGroups` pode ser vazio: quem decide acesso é o broker (ver P3).
+Os modelos seguem a convenção dos modelos do repo (camelCase, como `revisionNumber` e `accessToken` desde a `main`); o wire snake_case da Auth API e do broker é traduzido no adapter, nunca copiado para o domínio. `is_expired` da sessão delega ao token; o `scope` exibido nos documentos é `token.scope`, senão `provider.scope`. Saem `profile` e `adminAccessToken`. Arquivo gravado antes deste change falha a validação do modelo e é tratado como ausente, como já acontece com formatos antigos. `identity.groups` pode ser vazio: quem decide acesso é o broker (ver P3).
 
 O `/me` é chamado no login, não a cada comando: a sessão é o retrato do login, e o broker refaz a política a cada chamada de qualquer forma.
 
@@ -105,7 +103,7 @@ Substitui o `AdminTokenProvider`. Carrega a sessão (renovando antes, D7), e dev
 
 ### D7 — Renovação best effort, só para sessões com refresh token
 
-`SessionRefresher.refresh_if_needed(now)`: carrega a sessão incluindo expirada (`load(include_expired=True)`); se tem `refreshToken` e falta menos de 120 s para `expiresAt` (ou já venceu), pede `grant_refresh_token` ao port, regrava a sessão com o token novo (refresh rotacionado quando vier; o antigo continua quando não vier) e mantém identidade, provedor e broker. Qualquer falha só é logada: a sessão vencida segue como ausente e o comando pede `sen login`. Roda no início do `resolve()` de D6. Sessão `gateway_app` não tem refresh: ao vencer, `sen login` de novo.
+`SessionRefresher.refresh_if_needed(now)`: carrega a sessão incluindo expirada (`load(include_expired=True)`); se `token.refreshToken` existe e falta menos de 120 s para `token.expiresAt` (ou já venceu), pede `grant_refresh_token` ao port e regrava a sessão trocando só o `token` (refresh rotacionado quando vier; o antigo continua quando não vier): identidade, provedor e broker ficam por construção. Qualquer falha só é logada: a sessão vencida segue como ausente e o comando pede `sen login`. Roda no início do `resolve()` de D6. Sessão `gateway_app` não tem refresh: ao vencer, `sen login` de novo.
 
 ### D8 — O guard local sai; o gateway autoriza
 
@@ -122,9 +120,13 @@ Recusas do broker: `401` → "Sessão inválida ou ausente: faça `sen login`"; 
 
 ### D10 — Login no navegador: lógica pura no domínio, I/O no adapter
 
-`domain/services/oidc_authorization.py` (puro): gera `code_verifier`/`code_challenge` S256, `state` e `nonce`; monta a URL de autorização a partir do `authorization_endpoint`, `client_id`, `scope`, `redirect_uri`; interpreta a query do retorno (`code`/`error`, `state` conferido). `domain/services/id_token_check.py` (puro): `iss` igual ao `issuer` do provedor, `aud`/`azp` com o `client_id`, `exp` com folga de 120 s, `nonce` igual; sem assinatura, porque o `id_token` chega por TLS da Auth API e quem valida o access token é o broker.
+`domain/services/authorization_code_flow.py` (puro): gera `code_verifier`/`code_challenge` S256, `state` e `nonce`; monta a URL de autorização a partir do `authorization_endpoint`, `client_id`, `scope`, `redirect_uri`; interpreta a query do retorno (`code`/`error`, `state` conferido) e devolve o motivo da recusa como `CallbackProblem`. Os modelos do fluxo ficam em `domain/models/authorization_code_model.py` (`AuthorizationCodeRequest`, `AuthorizationCodeCallback`); o grant entregue à troca de token fica em `domain/models/token_grant_model.py` (`AuthorizationCodeGrant`), separado porque a troca de token é comum a todos os tipos de provedor e outros grants entram ali. O fluxo é do authorization code, não da CLI: qualquer adapter de entrada que abra um navegador e receba o retorno o usa.
 
-`adapters/outbound/oidc/browser_authorization_adapter.py` implementa `BrowserAuthorizationPort.authorize(provider) -> AuthorizationGrant(code, code_verifier, redirect_uri, nonce)`: lê o well-known **direto no IdP** e recusa se o `issuer` não for idêntico ao do provedor; sobe o servidor de retorno em `127.0.0.1` numa porta efêmera; abre o navegador (no WSL sem `xdg-open`, pelo PowerShell do Windows); aceita só a primeira resposta com `code` ou `error`, confere `Host` e `state`, responde uma página curta e fecha; tempo limite de 300 s. Recebe pelo construtor um `on_authorization_url: Callable[[str], None]`, que o composition root liga à CLI (URL no stderr, para colar se o navegador não abrir). Nada de código, verifier, nonce ou URL de autorização nos logs.
+`domain/services/auth_id_token_validator.py` (puro), só quando o `id_token` vier: `iss` igual ao `issuer` do provedor, `aud`/`azp` com o `client_id` e `nonce` igual; devolve as falhas como `IdTokenProblem`. O payload precisa ser JSON padrão (RFC 8259): `NaN`, `Infinity` e números que estouram viram `format`. Sem assinatura: o `id_token` chega por TLS da Auth API, o `sen` não o usa para acesso nem para identidade (a identidade vem do `/me`) e quem valida o access token, com assinatura, em toda chamada, é o broker. Sem `exp`: ele depende do relógio da máquina do usuário (o do WSL2 desvia depois que o Windows hiberna) e recusaria login legítimo; o `nonce` já garante que o token é desta tentativa, que dura no máximo 300 s. Também não se exige `sub` nem `iat`, que o `sen` não usa. O que se confere é só o que liga o token a esta tentativa e não falha com um IdP bem configurado.
+
+Os modelos repetiam a regra de texto obrigatório e o mascaramento de segredos no `repr`; os dois ficam em `domain/models/field_types.py` (`NonBlankStr`, `MaskedReprModel`). Mensagens de validação dos modelos ficam em inglês e sem valores: vão só para o log; ao usuário chega a mensagem da application.
+
+`adapters/outbound/oidc/browser_authorization_adapter.py` implementa `BrowserAuthorizationPort.authorize(provider) -> AuthorizationCodeGrant(code, code_verifier, redirect_uri, nonce)`: lê o well-known **direto no IdP** e recusa se o `issuer` não for idêntico ao do provedor; sobe o servidor de retorno em `127.0.0.1` numa porta efêmera; abre o navegador (no WSL sem `xdg-open`, pelo PowerShell do Windows); aceita só a primeira resposta com `code` ou `error`, confere `Host` e `state`, responde uma página curta e fecha; tempo limite de 300 s. Recebe pelo construtor um `on_authorization_url: Callable[[str], None]`, que o composition root liga à CLI (URL no stderr, para colar se o navegador não abrir). Nada de código, verifier, nonce ou URL de autorização nos logs.
 
 Sinais: `AuthorizationRejectedError` (IdP devolveu `error`, `state` divergente, `issuer` divergente) e `AuthorizationUnavailableError` (well-known inalcançável, tempo esgotado, porta indisponível).
 
@@ -169,7 +171,7 @@ Os dois documentos passam a ser montados no domínio (`domain/models/session_vie
 | 4 | login da App | `SEN_PROVIDER` + `SEN_CREDENTIALS` da App abrem sessão e os comandos rodam |
 | 5 | saída do login antigo, `.sen` dos clientes, docs, ADR | suíte sem referência a `super-admin`, `extra_info`, `/validation` |
 
-Na fase 1 o login antigo ainda existe e os comandos ainda usam o `AdminTokenProvider`; a sessão nova só é aceita pelos comandos a partir da fase 2. Entre as fases 1 e 2 a branch tem dois logins e um só caminho para os comandos.
+Na fase 1 o `LoginSession` é trocado no lugar, sem preservar o formato antigo (decidido em 21/12): o login antigo sai junto com ele, e quem ainda lê perfil, escopo ou `adminAccessToken` da sessão (`AdminTokenProvider`, guard local, documentos do login e do whoami, `ApiAccessGuard`, `ApiListingService`) é adaptado ou removido ao longo das fases 1 e 2. Entre as fases 1 e 2 a branch tem um login e os comandos pela plataforma só voltam com o `PlatformAccessResolver`.
 
 ## Pontos decididos em 18/12
 

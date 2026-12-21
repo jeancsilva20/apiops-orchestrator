@@ -7,18 +7,18 @@
 
 ## 1. Fase 1 — Login SSO (`browser`)
 
-- [ ] 1.1 Modelos: `AuthProvider` (`name`, `type`, `default`, `broker_url`; `issuer`, `client_id`, `scope` no `browser`), `ProviderType`, `IssuedToken`, `BrokerIdentity`, `AuthorizationGrant`
-- [ ] 1.2 `domain/services/oidc_authorization.py`: PKCE S256, `state`, `nonce`, URL de autorização e leitura do retorno; `domain/services/id_token_check.py`
+- [ ] 1.1 Modelos (camelCase como os demais; wire traduzido no adapter): `AuthProvider` (`name`, `type`, `isDefault`, `brokerUrl`; `issuer`, `clientId`, `scope` no `browser`), `ProviderType`, `IssuedToken` (`expiresAt` ao receber, `idToken` excluído da gravação), `UserIdentity` (`name`, `email`, `groups`), `AuthorizationCodeRequest`/`AuthorizationCodeCallback` (`authorization_code_model.py`), `AuthorizationCodeGrant` (`token_grant_model.py`), `NonBlankStr`/`MaskedReprModel` (`field_types.py`)
+- [ ] 1.2 `domain/services/authorization_code_flow.py`: PKCE S256, `state`, `nonce`, URL de autorização e leitura do retorno; `domain/services/auth_id_token_validator.py` (`iss`, `aud`/`azp`, `nonce`; sem `exp`)
 - [ ] 1.3 `OrchestratorAuthPort` novo: `providers(name, default_only)`, `grant_authorization_code`, `grant_refresh_token` (o `grant_client_credentials` entra na fase 4); sinais com `error`/`description`
 - [ ] 1.4 `OrchestratorAuthAdapter`: `GET /providers` com filtros, grants em form, validação da resposta para os modelos, `build_providers_url` (derivação de `AUTH_LOGIN_PATH` + `AUTH_PROVIDERS_PATH`)
 - [ ] 1.5 `BrowserAuthorizationPort` e `adapters/outbound/oidc/browser_authorization_adapter.py` (well-known direto no IdP, `issuer` idêntico, servidor de retorno em `127.0.0.1`, primeira resposta só, `Host` e `state` conferidos, 300 s, `on_authorization_url` injetado, abertura no WSL)
-- [ ] 1.6 `BrokerIdentityPort` e `adapters/outbound/http/manager_broker/broker_identity_adapter.py` (`GET <broker>/me`, Bearer, header `client_id`)
-- [ ] 1.7 `LoginSession` nova (D5) e `SessionStore` aceitando só o formato novo; `SessionStorePort.clear()` e `load(include_expired)`
+- [ ] 1.6 `UserIdentityPort` e `adapters/outbound/http/manager_broker/user_identity_adapter.py` (`GET <broker>/me`, Bearer, header `client_id`)
+- [ ] 1.7 `LoginSession` composta (`provider`, `token`, `identity`, `brokerUrl`; D5) e `SessionStore` aceitando só o formato novo; `SessionStorePort.clear()` e `load(include_expired)`
 - [ ] 1.8 `LoginService.login(provider_name)`: valores pelo construtor (D15), resolução do nome (D1), tabela por tipo (D2), resolução do broker (D4), `/me`, sessão, `clear()` em falha (D12); tipo desconhecido e `client_credentials` recusados com mensagem
 - [ ] 1.9 `Settings`: `AUTH_PROVIDERS_PATH`, `SEN_PROVIDER`, `GATEWAY_CLIENT_ID`, `MANAGER_PROXY_URL` (strip de aspas como as demais); `.sen.example` e `test_settings_login_vars.py`
 - [ ] 1.10 `domain/models/session_view.py` (`login_document`, `whoami_document`: `provider`, `broker`, sem `profile`, schemas `v1`); CLI: `sen login --provider/-p`, painéis, URL de login no stderr, `sen whoami` com provedor e broker; a CLI só exibe os documentos
 - [ ] 1.11 Composition root: `build_login_service_factory` com os três adapters e o callback da URL
-- [ ] 1.12 Testes: escolha do provedor (padrão, nome, vazio, repetido, tipo desconhecido), URL de autorização e retorno (puro), `id_token` (iss, aud, azp, exp, nonce), adapter do navegador com servidor real em porta efêmera e IdP falso (`state` divergente, `error`, `issuer` divergente, tempo esgotado), `/me` (200, 401, 403, 5xx, fora do contrato), resolução e validação do broker (https, mesmo host, `MANAGER_PROXY_URL`), sessão apagada em falha, nenhum segredo em saída ou log, login e whoami nos três formatos
+- [ ] 1.12 Testes: escolha do provedor (padrão, nome, vazio, repetido, tipo desconhecido), URL de autorização e retorno (puro), `id_token` (iss, aud, azp, nonce, JSON fora do padrão, `exp` ignorado), adapter do navegador com servidor real em porta efêmera e IdP falso (`state` divergente, `error`, `issuer` divergente, tempo esgotado), `/me` (200, 401, 403, 5xx, fora do contrato), resolução e validação do broker (https, mesmo host, `MANAGER_PROXY_URL`), sessão apagada em falha, nenhum segredo em saída ou log, login e whoami nos três formatos
 - [ ] 1.13 Teste na MAG: `sen login` com o Entra abre sessão; `sen whoami` mostra provedor e broker; URL colada à mão funciona quando o navegador não abre
 
 ## 2. Fase 2 — Comandos pelo broker
@@ -46,7 +46,7 @@
 
 ## 5. Fase 5 — Saída do login antigo
 
-- [ ] 5.1 Remover `validate_access_token`, `AUTH_VALIDATE_PATH`, `build_validate_url`, `extra_info`, `PROFILE_*`, `LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS`, `adminAccessToken` e todo caminho de super-admin (CLI, store, modelo, testes)
+- [ ] 5.1 Remover `validate_access_token`, `AUTH_VALIDATE_PATH`, `build_validate_url`, `extra_info`, `PROFILE_*`, `LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS`, `adminAccessToken` e todo caminho de super-admin (CLI, store, testes; o modelo já saiu na 1.7)
 - [ ] 5.2 Remover `HOST` do `Settings`, do `.env.example` e da documentação (P2, decidido em 18/12)
 - [ ] 5.3 `scripts/clients/*.sen` com as chaves novas e sem `AUTH_VALIDATE_PATH`; `.env.example` só com o que ainda vale
 - [ ] 5.4 Testes: suíte sem referência a `super-admin`, `extra_info`, `/validation`; sessão antiga tratada como ausente
@@ -56,5 +56,5 @@
 
 - [ ] 6.1 ADR `0008-autenticacao-por-provedor-e-broker.md` (supersede 0002 e 0003; correlatos 0001, 0004, 0005, 0006, 0007)
 - [ ] 6.2 `docs/auth/*` (status do módulo, divergências fechadas), `docs/features/sen-login.md`, `docs/comandos-cli.md` (`sen login`, `sen whoami`, decisões transversais), `README.md` (login por navegador, redirect no IdP, variáveis), `CHANGELOG.md`
-- [ ] 6.3 `docs/padroes-desenvolvimento.md` §4.1: prefixo `GATEWAY_` e `MANAGER_PROXY_URL`
+- [ ] 6.3 `docs/padroes-desenvolvimento.md` §4.1: prefixo `GATEWAY_` e `MANAGER_PROXY_URL`; regra dos modelos: camelCase é convenção própria dos modelos (não "espelho do JSON"), adapters traduzem o wire, `WireModel` do Manager é a exceção justificada pelo round-trip
 - [ ] 6.4 `openspec validate migrate-auth-to-sso-broker`; arquivar `add-sen-login-output-format` e `add-sen-whoami` antes deste

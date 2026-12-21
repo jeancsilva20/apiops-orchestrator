@@ -36,12 +36,12 @@ O caso de uso de login SHALL obter o provedor na Orchestrator Auth API (`GET {ba
 
 ### Requirement: Login pelo navegador (OpenID Connect)
 
-Para provedor `browser`, o `sen` SHALL autenticar por authorization code com PKCE S256, `state` e `nonce`, retorno em `http://127.0.0.1:<porta efêmera>`, e trocar o código pela Auth API (form com `provider`, `code`, `code_verifier` e `redirect_uri`), nunca no IdP. O well-known SHALL ser lido direto no IdP e seu `issuer` MUST ser idêntico ao da Auth API. O `id_token`, quando vier, SHALL ser conferido. O navegador SHALL ficar atrás de um port, com a URL entregue a um callback injetado.
+Para provedor `browser`, o `sen` SHALL autenticar por authorization code com PKCE S256, `state` e `nonce`, retorno em `http://127.0.0.1:<porta efêmera>`, e trocar o código pela Auth API (form com `provider`, `code`, `code_verifier` e `redirect_uri`), nunca no IdP. O well-known SHALL ser lido direto no IdP e seu `issuer` MUST ser idêntico ao da Auth API. O `id_token`, quando vier, SHALL ser conferido em `iss`, `aud`/`azp` e `nonce`; o `exp` não é conferido. O navegador SHALL ficar atrás de um port, com a URL entregue a um callback injetado.
 
 #### Scenario: Login concluído no navegador
 
 - **WHEN** o provedor é `browser`, o navegador abre, a pessoa autentica no IdP e o retorno chega com `code` e o `state` esperado
-- **THEN** o `sen` troca o código pela Auth API, confere o `id_token` quando presente, segue para a identidade pelo broker e grava a sessão com `authProvider`, `providerType: browser` e o `refreshToken` quando devolvido
+- **THEN** o `sen` troca o código pela Auth API, confere o `id_token` quando presente, segue para a identidade pelo broker e grava a sessão com o provedor escolhido (`provider.type: browser`), o token e a identidade, com `token.refreshToken` quando devolvido
 
 #### Scenario: Navegador não abre
 
@@ -60,7 +60,7 @@ Para provedor `browser`, o `sen` SHALL autenticar por authorization code com PKC
 
 #### Scenario: `id_token` que não confere
 
-- **WHEN** a resposta da troca traz `id_token` com `iss`, `aud`, `exp` ou `nonce` que não conferem
+- **WHEN** a resposta da troca traz `id_token` com `iss`, `aud`, `azp` ou `nonce` que não conferem
 - **THEN** o login é recusado com erro categorizado que nomeia o claim, nunca o valor, e nenhuma sessão é escrita
 
 #### Scenario: Tempo esgotado
@@ -75,12 +75,12 @@ Para provedor `browser`, o `sen` SHALL autenticar por authorization code com PKC
 
 ### Requirement: Login pela App do gateway
 
-Para provedor de tipo `gateway_app`, o `sen` SHALL enviar `SEN_CREDENTIALS` intacta no cabeçalho `Authorization: Basic` a `POST {AUTH_LOGIN_PATH}`, com corpo form `grant_type=client_credentials` e `provider=<nome>`. `SEN_CREDENTIALS` SHALL ser lida apenas neste fluxo; a sua presença MUST NOT escolher o fluxo. A resposta SHALL ser tratada como a de qualquer provedor (token Bearer, identidade pelo broker, sessão sem `refreshToken` quando a resposta não o trouxer).
+Para provedor de tipo `gateway_app`, o `sen` SHALL enviar `SEN_CREDENTIALS` intacta no cabeçalho `Authorization: Basic` a `POST {AUTH_LOGIN_PATH}`, com corpo form `grant_type=client_credentials` e `provider=<nome>`. `SEN_CREDENTIALS` SHALL ser lida apenas neste fluxo; a sua presença MUST NOT escolher o fluxo. A resposta SHALL ser tratada como a de qualquer provedor (token Bearer, identidade pelo broker, sessão sem `token.refreshToken` quando a resposta não o trouxer).
 
 #### Scenario: Login da App
 
 - **WHEN** o provedor é `gateway_app` e `SEN_CREDENTIALS` tem valor
-- **THEN** o `sen` envia o Basic intacto e o form com `provider`, recebe o token, obtém a identidade no broker indicado (a rota `/app`, quando o provedor assim definir) e grava a sessão com `providerType: gateway_app`
+- **THEN** o `sen` envia o Basic intacto e o form com `provider`, recebe o token, obtém a identidade no broker indicado (a rota `/app`, quando o provedor assim definir) e grava a sessão com `provider.type: gateway_app`
 
 #### Scenario: Credencial ausente
 
@@ -94,7 +94,7 @@ Para provedor de tipo `gateway_app`, o `sen` SHALL enviar `SEN_CREDENTIALS` inta
 
 ### Requirement: Identidade e broker da sessão
 
-Depois do token, o `sen` SHALL resolver o broker nesta ordem: `broker_url` da resposta do token, `broker_url` do provedor, `MANAGER_PROXY_URL`; os dois primeiros MUST ser https e no mesmo host do `AUTH_HOST`, e o terceiro MUST ser https. A identidade SHALL vir de `GET {broker}/me` com o token como Bearer (`user_name`, `user_email`, `user_groups`). A sessão SHALL registrar `brokerUrl`, `authProvider` e `providerType`, e os comandos SHALL usar o broker da sessão sem resolvê-lo de novo.
+Depois do token, o `sen` SHALL resolver o broker nesta ordem: `broker_url` da resposta do token, `broker_url` do provedor, `MANAGER_PROXY_URL`; os dois primeiros MUST ser https e no host do `AUTH_HOST`, o terceiro MUST ser https. A identidade SHALL vir de `GET {broker}/me` com o token como Bearer, traduzida para `identity` (`name`, `email`, `groups`). A sessão SHALL ser composta por `provider`, `token`, `identity` e `brokerUrl`; os comandos SHALL usar o broker da sessão sem resolvê-lo de novo.
 
 #### Scenario: Broker informado pela Auth API
 
@@ -152,21 +152,21 @@ Todo comando que fala com o Manager ou com o Adaptive Governance SHALL obter o a
 
 ### Requirement: Renovação automática da sessão
 
-Antes de cada comando que usa a plataforma, o `sen` SHALL renovar pela Auth API (`POST {AUTH_LOGIN_PATH}` em form com `grant_type=refresh_token`, `provider` e `refresh_token`) a sessão que tem `refreshToken` e vence em menos de 120 segundos ou já venceu, regravando token e validade e mantendo identidade, provedor e broker. A renovação SHALL ser best effort: falha só é registrada em log e a sessão vencida segue tratada como ausente. Sessão sem `refreshToken` MUST NOT ser tocada.
+Antes de cada comando que usa a plataforma, o `sen` SHALL renovar pela Auth API (`POST {AUTH_LOGIN_PATH}` em form com `grant_type=refresh_token`, `provider` e `refresh_token`) a sessão que tem `token.refreshToken` e vence em menos de 120 segundos ou já venceu, regravando só o `token` e mantendo `identity`, `provider` e `brokerUrl`. A renovação SHALL ser best effort: falha só é registrada em log e a sessão vencida segue tratada como ausente. Sessão sem `token.refreshToken` MUST NOT ser tocada.
 
 #### Scenario: Sessão prestes a vencer
 
-- **WHEN** a sessão tem `refreshToken` e faltam menos de 120 segundos para `expiresAt`
+- **WHEN** a sessão tem `token.refreshToken` e faltam menos de 120 segundos para `token.expiresAt`
 - **THEN** o `sen` renova antes do comando, grava o token novo (e o refresh novo, quando devolvido) e o comando usa o token renovado
 
 #### Scenario: Sessão vencida com refresh
 
-- **WHEN** a sessão tem `refreshToken` e já venceu
+- **WHEN** a sessão tem `token.refreshToken` e já venceu
 - **THEN** o `sen` tenta renovar; com sucesso o comando segue; sem sucesso o comando pede `sen login`
 
 #### Scenario: Sessão da App vencida
 
-- **WHEN** a sessão não tem `refreshToken` e já venceu
+- **WHEN** a sessão não tem `token.refreshToken` e já venceu
 - **THEN** nenhuma chamada de renovação é feita e o comando pede `sen login`
 
 ### Requirement: Identificação do canal no gateway
@@ -223,7 +223,7 @@ Depois de escolhido o provedor, qualquer falha do `sen login` (recusa do IdP, da
 
 ### Requirement: Casos de uso de autenticação independentes da interface
 
-Os casos de uso de login, renovação e acesso à plataforma SHALL depender apenas de ports (`OrchestratorAuthPort`, `BrowserAuthorizationPort`, `BrokerIdentityPort`, `SessionStorePort`) e de valores de configuração recebidos pelo construtor; MUST NOT receber `Settings` nem usar `typer`, `rich`, `print`, `stdin` ou módulos de `adapters/inbound`. Interação SHALL ser callback injetado pelo composition root; falha SHALL ser exceção `LoginError` com `exit_code`, que a interface traduz.
+Os casos de uso de login, renovação e acesso à plataforma SHALL depender apenas de ports (`OrchestratorAuthPort`, `BrowserAuthorizationPort`, `UserIdentityPort`, `SessionStorePort`) e de valores de configuração recebidos pelo construtor; MUST NOT receber `Settings` nem usar `typer`, `rich`, `print`, `stdin` ou módulos de `adapters/inbound`. Interação SHALL ser callback injetado pelo composition root; falha SHALL ser exceção `LoginError` com `exit_code`, que a interface traduz.
 
 #### Scenario: Login executado sem a CLI
 
@@ -242,12 +242,12 @@ Os casos de uso de login, renovação e acesso à plataforma SHALL depender apen
 
 ### Requirement: Sessão persistida em arquivo, com provedor e broker
 
-A sessão SHALL ser persistida em arquivo oculto no diretório do pacote (`PACKAGE_ROOT`), com escrita atômica, permissões restritas ao usuário corrente e exclusão do versionamento (`.sen_session*`). O arquivo SHALL conter o token, a validade, a identidade, `authProvider`, `providerType`, `brokerUrl` e, quando houver, `scope` e `refreshToken`; MUST NOT conter `profile` nem `adminAccessToken`. O mecanismo de persistência SHALL oferecer `clear()` e `load(include_expired=True)`.
+A sessão SHALL ser persistida em arquivo oculto no diretório do pacote (`PACKAGE_ROOT`), com escrita atômica, permissões restritas ao usuário corrente e exclusão do versionamento (`.sen_session*`). O arquivo SHALL conter `provider`, `token` (sem `idToken`), `identity` e o `brokerUrl` resolvido; MUST NOT conter `profile` nem `adminAccessToken`. A persistência SHALL oferecer `clear()` e `load(include_expired=True)`.
 
 #### Scenario: Escrita segura com conteúdo completo
 
 - **WHEN** o login é concluído com sucesso
-- **THEN** o arquivo de sessão é criado no diretório do pacote via escrita atômica, com nome iniciado por ponto, permissões restritas ao usuário corrente e os campos `accessToken`, `tokenType`, `expiresIn`, `expiresAt`, `userName`, `userEmail`, `userGroups` (lista, possivelmente vazia), `authProvider`, `providerType`, `brokerUrl` e, quando houver, `scope` e `refreshToken`, sem `profile` nem `adminAccessToken`
+- **THEN** o arquivo de sessão é criado no diretório do pacote via escrita atômica, com nome iniciado por ponto, permissões restritas ao usuário corrente e os blocos `provider` (`name`, `type`, `isDefault`, `brokerUrl` e os campos do `browser`), `token` (`accessToken`, `tokenType`, `expiresIn`, `expiresAt` e, quando houver, `scope` e `refreshToken`, nunca `idToken`), `identity` (`name`, `email`, `groups`, lista possivelmente vazia) e `brokerUrl`, sem `profile` nem `adminAccessToken`
 
 #### Scenario: Local independente do diretório corrente
 
@@ -261,17 +261,17 @@ A sessão SHALL ser persistida em arquivo oculto no diretório do pacote (`PACKA
 
 #### Scenario: Leitura por execução posterior
 
-- **WHEN** a aplicação inicia uma execução subsequente e existe arquivo de sessão com `expiresAt` maior que o instante atual
-- **THEN** a sessão é carregável com todos os campos gravados, inclusive `brokerUrl`, `authProvider`, `providerType` e `refreshToken`
+- **WHEN** a aplicação inicia uma execução subsequente e existe arquivo de sessão com `token.expiresAt` maior que o instante atual
+- **THEN** a sessão é carregável com todos os campos gravados, inclusive `brokerUrl`, `provider.name`, `provider.type` e `token.refreshToken`
 
 #### Scenario: Sessão expirada tratada como ausente
 
-- **WHEN** uma execução subsequente lê o arquivo e `expiresAt` é menor ou igual ao instante atual
+- **WHEN** uma execução subsequente lê o arquivo e `token.expiresAt` é menor ou igual ao instante atual
 - **THEN** `load()` devolve ausente; `load(include_expired=True)` devolve a sessão só para a renovação
 
 #### Scenario: Sessão de formato anterior tratada como ausente
 
-- **WHEN** o arquivo de sessão foi gravado antes deste change (com `profile`, com `adminAccessToken`, ou sem `brokerUrl`/`authProvider`)
+- **WHEN** o arquivo de sessão foi gravado antes deste change (com `profile`, com `adminAccessToken`, ou sem os blocos `provider`, `token`, `identity` ou o `brokerUrl`)
 - **THEN** a sessão é tratada como ausente e o próximo comando orienta `sen login`
 
 #### Scenario: Substituição de sessão anterior

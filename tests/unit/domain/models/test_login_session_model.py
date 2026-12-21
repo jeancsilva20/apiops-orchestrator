@@ -1,17 +1,110 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
 
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 
-TOKEN_DEV = "QUJDREVG"
-TOKEN_ADMIN = "REVGQUND"
+ACCESS = "QUJDREVG"
+ID_TOKEN = "aGVhZGVy.cGF5bG9hZA.c2ln"
+BROKER = "https://gw.example.test/broker"
 
 
-def developer_payload() -> dict:
-    return {
-        "accessToken": TOKEN_DEV,
+def provider() -> AuthProvider:
+    return AuthProvider(
+        name="entra",
+        type="browser",
+        isDefault=True,
+        brokerUrl=BROKER,
+        issuer="https://login.example.test/tenant/v2.0",
+        clientId="cli-app",
+        scope="openid profile email",
+    )
+
+
+def token(**overrides) -> IssuedToken:
+    data = {"accessToken": ACCESS, "tokenType": "Bearer", "expiresIn": 3600, "idToken": ID_TOKEN}
+    data.update(overrides)
+    return IssuedToken(**data)
+
+
+def identity() -> UserIdentity:
+    return UserIdentity(name="isaac", email="isaac@company.test", groups=["APIOps"])
+
+
+def session(**overrides) -> LoginSession:
+    data = {"provider": provider(), "token": token(), "identity": identity(), "brokerUrl": BROKER}
+    data.update(overrides)
+    return LoginSession(**data)
+
+
+def test_session_is_composed_of_what_the_login_produced():
+    built = session()
+    assert built.provider.name == "entra"
+    assert built.token.accessToken == ACCESS
+    assert built.identity.groups == ["APIOps"]
+    assert built.brokerUrl == BROKER
+
+
+def test_file_shape_is_nested_and_never_carries_the_id_token():
+    data = json.loads(session().model_dump_json(exclude_none=True))
+    assert set(data) == {"provider", "token", "identity", "brokerUrl"}
+    assert data["token"]["accessToken"] == ACCESS
+    assert "idToken" not in data["token"]
+    assert ID_TOKEN not in json.dumps(data)
+    assert "profile" not in data and "adminAccessToken" not in data
+
+
+def test_session_round_trips_through_json():
+    original = session()
+    restored = LoginSession.model_validate_json(original.model_dump_json(exclude_none=True))
+    assert restored.provider == original.provider
+    assert restored.identity == original.identity
+    assert restored.brokerUrl == original.brokerUrl
+    assert restored.token.accessToken == original.token.accessToken
+    assert restored.token.expiresAt == original.token.expiresAt
+    assert restored.token.idToken is None
+
+
+def test_expiry_is_the_tokens():
+    fixed = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    built = session(token=token(expiresAt=fixed))
+    assert built.is_expired(fixed - timedelta(seconds=1)) is False
+    assert built.is_expired(fixed) is True
+
+
+def test_with_token_keeps_provider_identity_and_broker():
+    original = session()
+    renewed = original.with_token(token(accessToken="TkVXVE9LRU4", refreshToken="bmV3"))
+    assert renewed.token.accessToken == "TkVXVE9LRU4"
+    assert renewed.token.refreshToken == "bmV3"
+    assert renewed.provider == original.provider
+    assert renewed.identity == original.identity
+    assert renewed.brokerUrl == original.brokerUrl
+    assert original.token.accessToken == ACCESS
+
+
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_broker_is_required(blank):
+    with pytest.raises(ValidationError):
+        session(brokerUrl=blank)
+
+
+@pytest.mark.parametrize("missing", ["provider", "token", "identity"])
+def test_every_part_is_required(missing):
+    data = {"provider": provider(), "token": token(), "identity": identity(), "brokerUrl": BROKER}
+    del data[missing]
+    with pytest.raises(ValidationError):
+        LoginSession(**data)
+
+
+def test_previous_file_shapes_fail_validation():
+    developer_file = {
+        "accessToken": ACCESS,
         "tokenType": "Bearer",
         "expiresIn": 43200,
         "scope": "apis/read",
@@ -20,115 +113,13 @@ def developer_payload() -> dict:
         "userEmail": "runner@company.test",
         "userGroups": ["APIOps"],
     }
-
-
-def super_admin_payload(with_admin_token: bool = True) -> dict:
-    payload = {
-        "accessToken": TOKEN_ADMIN,
-        "tokenType": "Bearer",
-        "expiresIn": 7200,
-        "scope": "admin",
-        "profile": "super-admin",
-    }
-    if with_admin_token:
-        payload["adminAccessToken"] = TOKEN_ADMIN
-    return payload
-
-
-@pytest.mark.parametrize(
-    "field",
-    ["userName", "userEmail", "userGroups", "scope"],
-)
-def test_developer_requires_identity_fields(field):
-    payload = developer_payload()
-    del payload[field]
-    with pytest.raises(ValidationError):
-        LoginSession(**payload)
-
-
-def test_developer_user_groups_presence_overrides_values():
-    payload = developer_payload()
-    payload["userGroups"] = []
-    with pytest.raises(ValidationError):
-        LoginSession(**payload)
-
-    payload["userGroups"] = None
-    with pytest.raises(ValidationError):
-        LoginSession(**payload)
-
-
-@pytest.mark.parametrize("scope", ["", "   "])
-def test_scope_required_for_any_profile(scope):
-    for payload_builder in (developer_payload, super_admin_payload):
-        payload = payload_builder()
-        payload["scope"] = scope
+    super_admin_file = {**developer_file, "profile": "super-admin", "adminAccessToken": ACCESS}
+    for legacy in (developer_file, super_admin_file):
         with pytest.raises(ValidationError):
-            LoginSession(**payload)
+            LoginSession.model_validate(legacy)
 
 
-def test_developer_carrying_admin_token_tolerates_the_field():
-    payload = developer_payload()
-    payload["adminAccessToken"] = TOKEN_ADMIN
-    session = LoginSession(**payload)
-    assert session.adminAccessToken == TOKEN_ADMIN
-    assert session.is_super_admin is False
-
-
-@pytest.mark.parametrize("admin_token", [None, "", "   "])
-def test_super_admin_without_admin_token_fails_model_validation(admin_token):
-    payload = super_admin_payload(with_admin_token=False)
-    if admin_token is not None:
-        payload["adminAccessToken"] = admin_token
-    with pytest.raises(ValidationError, match="adminAccessToken"):
-        LoginSession(**payload)
-
-
-def test_superuser_with_admin_token_roundtrip_keeps_it_in_memory():
-    payload = super_admin_payload()
-    restored = LoginSession.model_validate_json(
-        LoginSession(**payload).model_dump_json()
-    )
-    assert restored.adminAccessToken == TOKEN_ADMIN
-
-
-def test_legacy_flat_payload_fails_model_validation():
-    legacy = {
-        "access_token": TOKEN_DEV,
-        "token_type": "Bearer",
-        "expires_in": 43200,
-        "user_groups": ["APIOps"],
-        "user_email": "runner@company.test",
-        "username": "ci.runner",
-    }
+def test_session_is_frozen():
+    built = session()
     with pytest.raises(ValidationError):
-        LoginSession(**legacy)
-
-
-def test_session_computed_expiry_matches_expires_in():
-    before = datetime.now(timezone.utc)
-    session = LoginSession(**developer_payload())
-    assert session.expiresAt is not None
-    elapsed = (session.expiresAt - before).total_seconds()
-    assert 43199 <= elapsed <= 43201
-
-
-def test_session_roundtrip_via_json_keeps_all_fields():
-    session = LoginSession(**developer_payload())
-    restored = LoginSession.model_validate_json(session.model_dump_json())
-    assert restored.accessToken == TOKEN_DEV
-    assert restored.tokenType == "Bearer"
-    assert restored.userGroups == ["APIOps"]
-    assert restored.userEmail == "runner@company.test"
-    assert restored.userName == "ci.runner"
-    assert restored.scope == "apis/read"
-    assert restored.profile == "developer"
-    assert restored.expiresAt == session.expiresAt
-
-
-def test_is_expired_semantics():
-    session = LoginSession(**developer_payload())
-    assert session.expiresAt is not None
-    before_expiry = session.expiresAt - timedelta(seconds=1)
-    after_expiry = session.expiresAt + timedelta(seconds=1)
-    assert session.is_expired(after_expiry) is True
-    assert session.is_expired(before_expiry) is False
+        built.brokerUrl = "https://other.example.test"

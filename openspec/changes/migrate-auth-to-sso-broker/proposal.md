@@ -51,11 +51,11 @@ Change dependente: `delegate-api-visibility-to-broker` (a escrever na fase 2, de
 
 | Ação | Onde |
 |---|---|
-| Novo | `domain/models/auth_provider_model.py`, `issued_token_model.py`, `broker_identity_model.py`, `platform_access_model.py`, `session_view.py` (documentos do login e do whoami) |
-| Novo | `domain/services/oidc_authorization.py` (PKCE, `state`, `nonce`, URL de autorização e leitura do retorno: puro), `domain/services/id_token_check.py` |
-| Novo | `domain/ports/browser_authorization_port.py`, `domain/ports/broker_identity_port.py` |
+| Novo | `domain/models/auth_provider_model.py`, `issued_token_model.py`, `user_identity_model.py`, `authorization_code_model.py`, `token_grant_model.py`, `field_types.py`, `platform_access_model.py`, `session_view.py` (documentos do login e do whoami) |
+| Novo | `domain/services/authorization_code_flow.py` (PKCE, `state`, `nonce`, URL de autorização e leitura do retorno: puro), `domain/services/auth_id_token_validator.py` |
+| Novo | `domain/ports/browser_authorization_port.py`, `domain/ports/user_identity_port.py` |
 | Novo | `application/services/session_refresher.py`, `application/services/platform_access_resolver.py` |
-| Novo | `adapters/outbound/oidc/browser_authorization_adapter.py`, `adapters/outbound/http/manager_broker/broker_identity_adapter.py` |
+| Novo | `adapters/outbound/oidc/browser_authorization_adapter.py`, `adapters/outbound/http/manager_broker/user_identity_adapter.py` |
 | Reescrito | `domain/ports/orchestrator_auth_port.py`, `adapters/outbound/http/orchestrator_auth_api/orchestrator_auth_adapter.py`, `application/services/login_service.py`, `domain/models/login_session_model.py` |
 | Alterado | `domain/ports/session_store_port.py` e `infrastructure/secure_storage/session_store.py` (`load(include_expired)`, `clear()`), `config/settings.py`, `main.py` (composition root), `adapters/inbound/cli/cli_adapter.py` (`--provider`, painéis; os documentos vêm do domínio), `adapters/outbound/http/common/platform_request.py` (envelope `{error, description}` e header `client_id`), `ManagerApiAdapter`/`GovernanceApiAdapter` (host do broker e `client_id`), `ApiAccessGuard` e `ApiListingService` (sem super-admin; a guarda de visibilidade sai no change dependente) |
 | Removido | `application/services/admin_token_provider.py`, `application/services/session_access_guard.py`, `domain/services/session_access.py`, `application/exceptions/access_exceptions.py`, `AUTH_VALIDATE_PATH` |

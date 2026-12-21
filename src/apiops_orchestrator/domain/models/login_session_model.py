@@ -1,81 +1,32 @@
-from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional
+from datetime import datetime
+from typing import Optional
 
 from pydantic import BaseModel
 
-PROFILE_DEVELOPER = "developer"
-PROFILE_SUPER_ADMIN = "super-admin"
-
-Profile = Literal["developer", "super-admin"]
-
-# Chaves OBRIGATÓRIAS no payload da rota (wire, snake_case), por perfil.
-# Fonte única de verdade para (a) checagem de shape do payload na application
-# e (b) as invariantes de estado do próprio modelo — um só lugar conhece o
-# contrato de campos por perfil; mudou o protocolo, mudou aqui apenas.
-LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS = {
-    PROFILE_DEVELOPER: ("scope", "user_name", "user_email", "user_groups"),
-    PROFILE_SUPER_ADMIN: ("scope", "admin_access_token"),
-}
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.field_types import NonBlankStr
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 
 
 class LoginSession(BaseModel):
-    """Authenticated session returned by the Orchestrator.
+    """What a login produced: the provider chosen, the token issued, the identity
+    resolved and the broker every command talks to.
 
-    Identity fields describe a `developer` session, `adminAccessToken` a
-    `super-admin` one. The guarded combinations make inconsistent states
-    unrepresentable: a legacy (flat) payload, an unknown profile or an empty
-    scope always fails model validation, which lets persistence treat it as
-    "session absent".
+    Files written in an earlier shape fail validation and read as "session absent".
     """
 
-    accessToken: str
-    tokenType: str
-    expiresIn: int
-    scope: str
-    profile: Profile
-    expiresAt: Optional[datetime] = None
+    model_config = {"frozen": True}
 
-    # Developer-only identity fields (requirement when profile is developer).
-    userName: Optional[str] = None
-    userEmail: Optional[str] = None
-    userGroups: Optional[List[str]] = None
-
-    # Super-admin-only privileged token: persisted with the session since the
-    # rev. of ADR 0002 (store-admin-token-in-sen-session); same safeguards
-    # (atomic write, restrictive permissions, VCS exclusion, expiry).
-    adminAccessToken: Optional[str] = None
-
-    def model_post_init(self, __context) -> None:
-        self._ensure_guarded_state()
-        received_at = datetime.now(timezone.utc)
-        if self.expiresAt is None:
-            self.expiresAt = received_at + timedelta(seconds=self.expiresIn)
-
-    def _ensure_guarded_state(self) -> None:
-        """Reject impossible profile/field combinations via ValueError.
-
-        Detail messages carry field names only, never credential values.
-        """
-        if not (self.scope or "").strip():
-            raise ValueError("'scope' não pode ser vazio.")
-
-        if self.profile == PROFILE_DEVELOPER:
-            if not (self.userName or "").strip():
-                raise ValueError("Perfil 'developer' exige 'userName'.")
-            if not (self.userEmail or "").strip():
-                raise ValueError("Perfil 'developer' exige 'userEmail'.")
-            if not self.userGroups:
-                raise ValueError("Perfil 'developer' exige 'userGroups' não vazio.")
-        elif self.profile == PROFILE_SUPER_ADMIN:
-            if not (self.adminAccessToken or "").strip():
-                raise ValueError("Perfil 'super-admin' exige 'adminAccessToken'.")
-
-    @property
-    def is_super_admin(self) -> bool:
-        return self.profile == PROFILE_SUPER_ADMIN
+    provider: AuthProvider
+    token: IssuedToken
+    identity: UserIdentity
+    brokerUrl: NonBlankStr
+    """The broker resolved at login, the only one commands read; the token's and the provider's are its inputs."""
 
     def is_expired(self, now: Optional[datetime] = None) -> bool:
-        current = now or datetime.now(timezone.utc)
-        if self.expiresAt is None:
-            return True
-        return self.expiresAt <= current
+        return self.token.is_expired(now)
+
+    def with_token(self, token: IssuedToken) -> "LoginSession":
+        """The same session carrying a renewed token."""
+        return self.model_copy(update={"token": token})
