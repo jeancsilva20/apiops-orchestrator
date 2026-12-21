@@ -9,7 +9,7 @@
 
 - [ ] 1.1 Modelos (camelCase como os demais; wire traduzido no adapter): `AuthProvider` (`name`, `type`, `isDefault`, `brokerUrl`; `issuer`, `clientId`, `scope` no `browser`), `ProviderType`, `IssuedToken` (`expiresAt` ao receber, `idToken` excluído da gravação), `UserIdentity` (`name`, `email`, `groups`), `AuthorizationCodeRequest`/`AuthorizationCodeCallback` (`authorization_code_model.py`), `AuthorizationCodeGrant` (`token_grant_model.py`), `NonBlankStr`/`MaskedReprModel` (`field_types.py`)
 - [ ] 1.2 `domain/services/authorization_code_flow.py`: PKCE S256, `state`, `nonce`, URL de autorização e leitura do retorno; `domain/services/auth_id_token_validator.py` (`iss`, `aud`/`azp`, `nonce`; sem `exp`)
-- [ ] 1.3 `OrchestratorAuthPort` novo: `providers(name, default_only)`, `grant_authorization_code`, `grant_refresh_token` (o `grant_client_credentials` entra na fase 4); sinais com `error`/`description`
+- [x] 1.3 `OrchestratorAuthPort` novo: `providers(name, default_only)`, `grant_authorization_code`, `grant_refresh_token` (o `grant_client_credentials` entra na fase 4); sinais com `error`/`description`
 - [ ] 1.4 `OrchestratorAuthAdapter`: `GET /providers` com filtros, grants em form, validação da resposta para os modelos, `build_providers_url` (derivação de `AUTH_LOGIN_PATH` + `AUTH_PROVIDERS_PATH`)
 - [ ] 1.5 `BrowserAuthorizationPort` e `adapters/outbound/oidc/browser_authorization_adapter.py` (well-known direto no IdP, `issuer` idêntico, servidor de retorno em `127.0.0.1`, primeira resposta só, `Host` e `state` conferidos, 300 s, `on_authorization_url` injetado, abertura no WSL)
 - [ ] 1.6 `UserIdentityPort` e `adapters/outbound/http/manager_broker/user_identity_adapter.py` (`GET <broker>/me`, Bearer, header `client_id`)

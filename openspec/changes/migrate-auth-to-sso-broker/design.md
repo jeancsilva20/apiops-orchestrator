@@ -61,7 +61,7 @@ No código o fluxo é uma tabela `ProviderType → método` dentro do `LoginServ
 ```
 OrchestratorAuthPort
   providers(name=None, default_only=False) -> list[AuthProvider]
-  grant_authorization_code(provider, code, code_verifier, redirect_uri) -> IssuedToken
+  grant_authorization_code(provider, grant: AuthorizationCodeGrant) -> IssuedToken
   grant_client_credentials(provider, credential_b64) -> IssuedToken
   grant_refresh_token(provider, refresh_token) -> IssuedToken
 ```
@@ -128,7 +128,7 @@ Os modelos repetiam a regra de texto obrigatório e o mascaramento de segredos n
 
 `adapters/outbound/oidc/browser_authorization_adapter.py` implementa `BrowserAuthorizationPort.authorize(provider) -> AuthorizationCodeGrant(code, code_verifier, redirect_uri, nonce)`: lê o well-known **direto no IdP** e recusa se o `issuer` não for idêntico ao do provedor; sobe o servidor de retorno em `127.0.0.1` numa porta efêmera; abre o navegador (no WSL sem `xdg-open`, pelo PowerShell do Windows); aceita só a primeira resposta com `code` ou `error`, confere `Host` e `state`, responde uma página curta e fecha; tempo limite de 300 s. Recebe pelo construtor um `on_authorization_url: Callable[[str], None]`, que o composition root liga à CLI (URL no stderr, para colar se o navegador não abrir). Nada de código, verifier, nonce ou URL de autorização nos logs.
 
-Sinais: `AuthorizationRejectedError` (IdP devolveu `error`, `state` divergente, `issuer` divergente) e `AuthorizationUnavailableError` (well-known inalcançável, tempo esgotado, porta indisponível).
+Sinais: `AuthorizationRejectedError` com `reason` em `AuthorizationRefusal` (IdP devolveu `error`, `state` divergente, retorno sem `code` nem `error`, `issuer` divergente) e `AuthorizationUnavailableError` (well-known inalcançável, tempo esgotado, porta indisponível).
 
 ### D11 — Login da App: Basic intacto, form, resposta igual à de qualquer provedor
 

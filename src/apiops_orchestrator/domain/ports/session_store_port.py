@@ -1,4 +1,4 @@
-from abc import abstractmethod, ABC
+from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Optional
 
@@ -6,27 +6,28 @@ from apiops_orchestrator.domain.models.login_session_model import LoginSession
 
 
 class SessionStoreError(Exception):
-    """Falha de persistência/leitura da sessão local.
+    """The local session could not be written or removed.
 
-    Nunca carrega conteúdo da sessão (apenas orientação de ação). Parte do
-    contrato do port: `save` levanta este sinal; `load` NUNCA levanta —
-    sessão ausente, corrompida ou expirada é `None` ("session absent").
+    Never carries session content, only what to do about it. `load` never
+    raises: an absent, corrupt or expired session reads as `None`.
     """
 
 
 class SessionStorePort(ABC):
-    """Outbound port de persistência da sessão autenticada (`sen login`).
+    """Outbound port of the persisted session (`sen login`).
 
-    A models são a autoridade de validação: implementações gravam/lem o
-    estado tipado; corrupt/legacy/expired/truncated resolvidos por elas.
+    The model is the validation authority: implementations store and read the
+    typed state and treat anything it rejects as "session absent".
     """
 
     @abstractmethod
     def save(self, session: LoginSession) -> None:
-        """Persiste a sessão completa de forma atômica; falha → SessionStoreError."""
-        pass
+        """Persists the whole session atomically; failure raises `SessionStoreError`."""
 
     @abstractmethod
-    def load(self, now: Optional[datetime] = None) -> Optional[LoginSession]:
-        """Devolve a sessão válida armazenada ou `None` (ausente/inválida/expirada)."""
-        pass
+    def load(self, now: Optional[datetime] = None, include_expired: bool = False) -> Optional[LoginSession]:
+        """The stored session, or `None` when absent, invalid or, unless `include_expired`, expired."""
+
+    @abstractmethod
+    def clear(self) -> None:
+        """Removes the stored session; no session is not an error, failure raises `SessionStoreError`."""
