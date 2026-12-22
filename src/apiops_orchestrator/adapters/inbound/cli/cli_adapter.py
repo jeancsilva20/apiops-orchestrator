@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from contextlib import contextmanager
 import time
-from datetime import datetime, timezone
+from datetime import timezone
 from pathlib import Path
 
 import yaml
@@ -31,6 +31,11 @@ from apiops_orchestrator.application.services.completeness_service import (
 )
 from apiops_orchestrator.adapters.inbound.cli.output_format import OutputFormat
 from apiops_orchestrator.adapters.inbound.cli.output_display import display_output
+from apiops_orchestrator.application.models.session_view import (
+    login_document,
+    whoami_document,
+)
+from apiops_orchestrator.domain.models.login_session_model import LoginSession
 from apiops_orchestrator.application.exceptions.login_exceptions import LoginError
 from apiops_orchestrator.application.exceptions.completeness_exceptions import (
     CompletenessError,
@@ -312,30 +317,21 @@ def _authenticate_with_feedback(service_builder: Callable[[], Any], narrate: boo
     )
 
 
-SCHEMA_SEN_LOGIN_V1 = "apiops.sen-login/v1"
+def _user_label(session: LoginSession) -> str:
+    return f"{session.identity.name} ({session.identity.email})"
 
 
-def _iso_utc(moment: Optional[datetime]) -> Optional[str]:
-    if moment is None:
-        return None
-    if moment.tzinfo is not None:
-        moment = moment.astimezone(timezone.utc)
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+def _provider_label(session: LoginSession) -> str:
+    return f"{session.provider.name} ({session.provider.type})"
 
 
-def _login_document(session: Any) -> Dict[str, Any]:
-    """Contrato `apiops.sen-login/v1`: o mesmo que o painel mostra, por perfil.
-
-    Nenhum token, em nenhum perfil. O super-admin não expõe identidade pessoal.
-    """
-    document: Dict[str, Any] = {"schema": SCHEMA_SEN_LOGIN_V1, "authenticated": True}
-    if session.is_super_admin:
-        document["profile"] = session.profile
-        document["scope"] = session.scope
-    else:
-        document["user"] = {"name": session.userName, "email": session.userEmail}
-    document["expiresAt"] = _iso_utc(session.expiresAt)
-    return document
+def _login_rows(session: LoginSession) -> list:
+    """Label/value rows of the `sen login` panel."""
+    return [
+        ("usuário:", _user_label(session)),
+        ("provedor:", _provider_label(session)),
+        ("sessão:", f"válida até {_expiry_label(session)}"),
+    ]
 
 
 @sen_app.command("login")
@@ -370,67 +366,31 @@ def login(
         raise e
 
     if structured:
-        display_output(_login_document(session), output_format=output)
+        display_output(login_document(session), output_format=output)
         return
 
-    expires_at = _expiry_label(session)
-    if session.is_super_admin:
-        # Privileged flow: show profile/scope only; no identity, no tokens.
-        field_rows = [
-            ("perfil:", session.profile),
-            ("escopo:", session.scope),
-            ("sessão:", f"válida até {expires_at}"),
-        ]
-    else:
-        field_rows = [
-            ("usuário:", f"{session.userName} ({session.userEmail})"),
-            ("sessão:", f"válida até {expires_at}"),
-        ]
-    rprint(Align.center(_session_panel(field_rows, width=_framed_logo_width())))
+    rprint(Align.center(_session_panel(_login_rows(session), width=_framed_logo_width())))
     rprint()
 
 
-def _expiry_label(session: Any) -> str:
+def _expiry_label(session: LoginSession) -> str:
     """Session expiry shown in the panels, in UTC."""
-    moment = session.expiresAt
-    if moment is None:
-        return "-"
-    if moment.tzinfo is not None:
-        moment = moment.astimezone(timezone.utc)
-    return moment.strftime("%d/%m/%Y %H:%M UTC")
+    return session.token.expiresAt.astimezone(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
 
-
-SCHEMA_SEN_WHOAMI_V1 = "apiops.sen-whoami/v1"
 
 NO_SESSION_MESSAGE = "Nenhuma sessão válida: faça `sen login`."
 
 
-def _whoami_document(session: Any) -> Dict[str, Any]:
-    """Builds the `apiops.sen-whoami/v1` document, without tokens."""
-    document: Dict[str, Any] = {
-        "schema": SCHEMA_SEN_WHOAMI_V1,
-        "authenticated": session is not None,
-    }
-    if session is None:
-        return document
-    document["profile"] = session.profile
-    if not session.is_super_admin:
-        document["user"] = {"name": session.userName, "email": session.userEmail}
-        document["groups"] = list(session.userGroups or [])
-    document["scope"] = session.scope
-    document["expiresAt"] = _iso_utc(session.expiresAt)
-    return document
-
-
-def _whoami_rows(session: Any) -> list:
+def _whoami_rows(session: LoginSession) -> list:
     """Label/value rows of the `sen whoami` panel."""
-    rows = []
-    if not session.is_super_admin:
-        rows.append(("usuário:", f"{session.userName} ({session.userEmail})"))
-    rows.append(("perfil:", session.profile))
-    if not session.is_super_admin:
-        rows.append(("grupos:", ", ".join(session.userGroups or [])))
-    rows.append(("escopo:", session.scope))
+    rows = [
+        ("usuário:", _user_label(session)),
+        ("grupos:", ", ".join(session.identity.groups) or "-"),
+        ("provedor:", _provider_label(session)),
+        ("broker:", session.brokerUrl),
+    ]
+    if session.scope:
+        rows.append(("escopo:", session.scope))
     rows.append(("sessão:", f"válida até {_expiry_label(session)}"))
     return rows
 
@@ -458,7 +418,7 @@ def whoami(
         _exit_on_unexpected(exc, command="whoami")
 
     if output is not OutputFormat.TEXT:
-        display_output(_whoami_document(session), output_format=output)
+        display_output(whoami_document(session), output_format=output)
     elif session is None:
         rprint(NO_SESSION_MESSAGE)
     else:

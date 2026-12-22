@@ -42,6 +42,7 @@ src/apiops_orchestrator/
 │       └── http/<api_name>/ # Um pacote por API externa (manager_api, orchestrator_auth_api, user_management_api)
 ├── application/
 │   ├── services/            # Casos de uso (LoginService, ConversorService, ...)
+│   ├── models/              # Saída dos casos de uso (session_view.py: documentos dos contratos sen-*)
 │   ├── exceptions/          # Hierarquia de erros de aplicação
 │   └── enums/
 ├── domain/
@@ -60,6 +61,7 @@ Regras estruturais:
 - **Um pacote por API externa** em `adapters/outbound/http/` (nome em `snake_case`: `manager_api`, `orchestrator_auth_api`), contendo um adapter.
 - **Modelos do Manager** (`domain/models/api_model.py`): tipados no que o domínio lê e tolerantes no resto (`extra="allow"`, `to_wire()` devolve o payload intacto). O port devolve `Api`/`Revision`; quem ainda lê dicionário usa `as_wire()` como ponte até migrar (Story 02.03; débito em [`backlog/001`](backlog/001-comandos-nos-modelos-do-manager.md)).
 - **Ports (ABC)** em `domain/ports/` definem contratos; **adapters implementam ports**; services recebem ports/adapters via construtor (nunca instanciam integrações internamente).
+- **Documentos dos contratos (`apiops.sen-*/v1`)** são a saída do caso de uso: nascem em `application/models/` (`session_view.py`), uma vez para toda entrada, lendo os modelos do domínio; o adapter só renderiza (`display_output`, painéis Rich). As views anteriores (`validate_view`, `publish_view`, `completeness_view`, `deploy_model`, `sync_view`) seguem em `domain/models/` até o change que as migra.
 - **Composition Root centralizado em `main.py`**: padronizou-se o padrão **factory** (`build_login_service_factory`, `build_listing_service_factory`) montando grafos de dependência; a CLI recebe esses objetos via `ctx.obj` do Typer.
 - Pastas ainda não utilizadas permanecem no scaffold com `.keep` (ex.: `adapters/inbound/http`, `application/use_cases`) — mantenha esse convênio ao criar novas áreas planejadas. O versionador legado (`VersionerService`, `ApiRepoPort`, `template_repo/`, `diff_engine/`) foi removido em 2026-11-13 pelo change `add-sen-sync`.
 

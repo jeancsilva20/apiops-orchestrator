@@ -51,7 +51,7 @@ Change dependente: `delegate-api-visibility-to-broker` (a escrever na fase 2, de
 
 | Ação | Onde |
 |---|---|
-| Novo | `domain/models/auth_provider_model.py`, `issued_token_model.py`, `user_identity_model.py`, `authorization_code_model.py`, `token_grant_model.py`, `field_types.py`, `platform_access_model.py`, `session_view.py` (documentos do login e do whoami) |
+| Novo | `domain/models/auth_provider_model.py`, `issued_token_model.py`, `user_identity_model.py`, `authorization_code_model.py`, `token_grant_model.py`, `field_types.py`, `platform_access_model.py`; `application/models/session_view.py` (documentos do login e do whoami) |
 | Novo | `domain/services/authorization_code_flow.py` (PKCE, `state`, `nonce`, URL de autorização e leitura do retorno: puro), `domain/services/auth_id_token_validator.py` |
 | Novo | `domain/ports/browser_authorization_port.py`, `domain/ports/user_identity_port.py` |
 | Novo | `application/services/session_refresher.py`, `application/services/platform_access_resolver.py` |

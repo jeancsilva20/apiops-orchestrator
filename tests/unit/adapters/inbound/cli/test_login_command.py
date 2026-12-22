@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime, timezone
 
 import pytest
 import yaml
@@ -13,36 +14,46 @@ from apiops_orchestrator.application.exceptions.login_exceptions import (
     LoginProtocolError,
     SessionPersistenceError,
 )
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 
 runner = CliRunner()
 
 CREDENTIAL = "dXNlcm5hbWU6cGFzc3dvcmQ="
-TOKEN_DEV = "QUJDREVG"
-TOKEN_ADMIN = "REVGQUNC"
+ACCESS = "QUJDREVG"
+REFRESH = "UkVGUkVTSA"
+ID_TOKEN = "aGVhZGVy.cGF5bG9hZA.c2ln"
+BROKER = "https://gw.example.test/broker"
+EXPIRES_AT = datetime(2026, 11, 9, 21, 30, tzinfo=timezone.utc)
+ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
-def _developer_session() -> LoginSession:
+def _session() -> LoginSession:
     return LoginSession(
-        accessToken=TOKEN_DEV,
-        tokenType="Bearer",
-        expiresIn=43200,
-        scope="apis/read",
-        profile="developer",
-        userName="ci.runner",
-        userEmail="runner@company.test",
-        userGroups=["APIOps", "Lab-tech"],
-    )
-
-
-def _super_admin_session() -> LoginSession:
-    return LoginSession(
-        accessToken=TOKEN_ADMIN,
-        tokenType="Bearer",
-        expiresIn=7200,
-        scope="admin",
-        profile="super-admin",
-        adminAccessToken=TOKEN_ADMIN,
+        provider=AuthProvider(
+            name="entra",
+            type="browser",
+            isDefault=True,
+            brokerUrl=BROKER,
+            issuer="https://login.example.test/v2.0",
+            clientId="idp-app",
+            scope="openid profile email",
+        ),
+        token=IssuedToken(
+            accessToken=ACCESS,
+            tokenType="Bearer",
+            expiresIn=43200,
+            expiresAt=EXPIRES_AT,
+            scope="openid profile",
+            refreshToken=REFRESH,
+            idToken=ID_TOKEN,
+        ),
+        identity=UserIdentity(
+            name="isaac", email="isaac@company.test", groups=["Pagamentos", "Lab-tech"]
+        ),
+        brokerUrl=BROKER,
     )
 
 
@@ -51,42 +62,29 @@ def _obj_with(failing_exc=None, session=None):
         def login(self):
             if failing_exc is not None:
                 raise failing_exc
-            return session or _developer_session()
+            return session or _session()
 
     return {"login_service_factory": lambda: FakeService()}
 
 
-def test_login_success_prints_developer_summary_without_secrets():
+def test_login_success_prints_user_provider_and_expiry_without_secrets():
     result = runner.invoke(app, ["sen", "login"], obj=_obj_with())
+
     assert result.exit_code == 0
-    assert "Login realizado com sucesso." in result.output
-    assert "ci.runner" in result.output
-    assert "runner@company.test" in result.output
-    assert "Sessão Válida até" not in result.output
-    assert "válida até" in result.output
-    assert "usuário:" in result.output
     assert ">_  APIOps CLI" in result.output
-    assert "APIOps, Lab-tech" not in result.output
-    assert "Grupos" not in result.output
-    assert TOKEN_DEV not in result.output
-    assert CREDENTIAL not in result.output
-
-
-def test_login_success_prints_super_admin_summary_only_profile_and_scope():
-    result = runner.invoke(
-        app, ["sen", "login"], obj=_obj_with(session=_super_admin_session())
-    )
-    assert result.exit_code == 0
     assert "Login realizado com sucesso." in result.output
-    assert "super-admin" in result.output
-    assert "admin" in result.output
-    assert "perfil:" in result.output
-    assert "escopo:" in result.output
-    assert "ci.runner" not in result.output
-    assert "Sessão expira em" not in result.output
-    assert TOKEN_ADMIN not in result.output
-    assert TOKEN_DEV not in result.output
-    assert CREDENTIAL not in result.output
+    for expected in (
+        "usuário:",
+        "isaac (isaac@company.test)",
+        "provedor:",
+        "entra (browser)",
+        "válida até 09/11/2026 21:30 UTC",
+    ):
+        assert expected in result.output
+    for absent in ("grupos:", "Pagamentos", "broker:", "escopo:", "perfil:"):
+        assert absent not in result.output
+    for secret in (ACCESS, REFRESH, ID_TOKEN, CREDENTIAL, "Bearer"):
+        assert secret not in result.output
 
 
 def test_login_success_session_still_carries_groups():
@@ -94,7 +92,7 @@ def test_login_success_session_still_carries_groups():
 
     class RecordingService:
         def login(self):
-            session = _developer_session()
+            session = _session()
             captured["session"] = session
             return session
 
@@ -102,7 +100,7 @@ def test_login_success_session_still_carries_groups():
         app, ["sen", "login"], obj={"login_service_factory": lambda: RecordingService()}
     )
     assert result.exit_code == 0
-    assert captured["session"].userGroups == ["APIOps", "Lab-tech"]
+    assert captured["session"].identity.groups == ["Pagamentos", "Lab-tech"]
 
 
 def test_login_service_missing_from_context_exits_one():
@@ -131,60 +129,55 @@ def test_login_categories_map_to_exit_codes(exc, expected_code, expected_fragmen
     assert expected_fragment in result.output
 
 
-# --- saída estruturada (-o json | yaml) --------------------------------------
+# --- structured output (-o json | yaml) --------------------------------------
 
 
-
-ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-
-
-def test_flag_output_aparece_no_help():
-    resultado = runner.invoke(app, ["sen", "login", "--help"])
-    assert resultado.exit_code == 0
-    assert "--output" in resultado.output
+def test_output_flag_is_in_help():
+    result = runner.invoke(app, ["sen", "login", "--help"])
+    assert result.exit_code == 0
+    assert "--output" in result.output
 
 
-def test_json_developer_traz_so_o_documento_do_contrato():
-    resultado = runner.invoke(app, ["sen", "login", "-o", "json"], obj=_obj_with())
+def test_json_is_only_the_contract_document():
+    result = runner.invoke(app, ["sen", "login", "-o", "json"], obj=_obj_with())
 
-    assert resultado.exit_code == 0
-    doc = json.loads(resultado.output)  # stdout é só o documento
-    assert list(doc) == ["schema", "authenticated", "user", "expiresAt"]
+    assert result.exit_code == 0
+    doc = json.loads(result.output)  # stdout is the document alone
+    assert list(doc) == ["schema", "authenticated", "user", "provider", "broker", "expiresAt"]
     assert doc["schema"] == "apiops.sen-login/v1"
     assert doc["authenticated"] is True
-    assert doc["user"] == {"name": "ci.runner", "email": "runner@company.test"}
+    assert doc["user"] == {"name": "isaac", "email": "isaac@company.test"}
+    assert doc["provider"] == {"name": "entra", "type": "browser"}
+    assert doc["broker"] == BROKER
     assert ISO_UTC.match(doc["expiresAt"])
 
 
-def test_yaml_super_admin_sem_identidade_pessoal():
-    resultado = runner.invoke(
-        app, ["sen", "login", "-o", "yaml"], obj=_obj_with(session=_super_admin_session())
-    )
+def test_yaml_is_the_same_document():
+    result = runner.invoke(app, ["sen", "login", "-o", "yaml"], obj=_obj_with())
 
-    assert resultado.exit_code == 0
-    doc = yaml.safe_load(resultado.output)
-    assert list(doc) == ["schema", "authenticated", "profile", "scope", "expiresAt"]
-    assert doc["profile"] == "super-admin" and doc["scope"] == "admin"
-    assert "user" not in doc
+    assert result.exit_code == 0
+    doc = yaml.safe_load(result.output)
+    assert list(doc) == ["schema", "authenticated", "user", "provider", "broker", "expiresAt"]
+    assert doc["provider"] == {"name": "entra", "type": "browser"}
+    assert doc["expiresAt"] == "2026-11-09T21:30:00Z"
 
 
-@pytest.mark.parametrize("formato", ["json", "yaml"])
-@pytest.mark.parametrize("sessao", [_developer_session, _super_admin_session])
-def test_modo_estruturado_sem_token_e_sem_elementos_visuais(formato, sessao):
-    resultado = runner.invoke(
-        app, ["sen", "login", "-o", formato], obj=_obj_with(session=sessao())
-    )
+@pytest.mark.parametrize("output_format", ["json", "yaml"])
+def test_structured_output_has_no_secrets_and_no_visual_elements(output_format):
+    result = runner.invoke(app, ["sen", "login", "-o", output_format], obj=_obj_with())
 
-    assert resultado.exit_code == 0
-    for proibido in (TOKEN_DEV, TOKEN_ADMIN, "Bearer", "Autenticando", "Login realizado"):
-        assert proibido not in resultado.output
-    assert "groups" not in resultado.output.lower()
+    assert result.exit_code == 0
+    for forbidden in (ACCESS, REFRESH, ID_TOKEN, "Bearer", "Autenticando", "Login realizado"):
+        assert forbidden not in result.output
+    assert "groups" not in result.output.lower()
+    assert "profile" not in result.output.lower()
 
 
-def test_erro_de_login_em_json_mantem_mensagem_e_exit_code():
-    resultado = runner.invoke(
-        app, ["sen", "login", "-o", "json"],
+def test_login_error_in_json_keeps_message_and_exit_code():
+    result = runner.invoke(
+        app,
+        ["sen", "login", "-o", "json"],
         obj=_obj_with(failing_exc=AuthenticationRejectedError("Credencial recusada")),
     )
-    assert resultado.exit_code == 3
-    assert "Credencial recusada" in resultado.output
+    assert result.exit_code == 3
+    assert "Credencial recusada" in result.output

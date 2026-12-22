@@ -142,7 +142,7 @@ Sinais: `AuthorizationRejectedError` com `reason` em `AuthorizationRefusal` (IdP
 
 `apiops.sen-login/v1` ganha `provider: {name, type}` e `broker`; continua sem grupos e sem token. `apiops.sen-whoami/v1` perde `profile` e ganha `provider: {name, type}` e `broker`, mantendo a versão (decidido em 18/12: com um só tipo de sessão o campo não diz nada, e os consumidores do documento ainda são internos). O painel do `sen login` mostra usuário, provedor e validade. O `sen whoami` mostra usuário, grupos, provedor, broker, escopo (quando houver) e validade.
 
-Os dois documentos passam a ser montados no domínio (`domain/models/session_view.py`: `login_document(session)` e `whoami_document(session)`), como `ValidateView.to_document()` e os demais comandos fazem; hoje nascem em `cli_adapter.py` (`_login_document`, `_whoami_document`), o que obrigaria outra entrada a reimplementar o contrato. A CLI só exibe. Os painéis Rich ficam na CLI.
+Os dois documentos passam a ser montados na aplicação (`application/models/session_view.py`: `login_document(session)` e `whoami_document(session)`), como saída do caso de uso (decidido em 22/12): o documento é a promessa feita a quem chama (nome e versão do contrato, `authenticated`, datas em ISO UTC, omissão do token), não regra de negócio, e tem de ser um só para toda entrada; hoje nascem em `cli_adapter.py` (`_login_document`, `_whoami_document`), o que obrigaria outra entrada a reimplementar o contrato. A lógica fica no modelo: `LoginSession.scope` é o escopo do token, senão o do provedor; a view só mapeia campos; a CLI só exibe. As views anteriores (`validate`, `publish`, `completeness`, `deploy`, `sync`) seguem em `domain/models/` até um change próprio movê-las para `application/models/`, depois deste. Os painéis Rich ficam na CLI.
 
 ### D14 — Nomes de configuração iguais aos da `feat/oidc-login`
 
@@ -180,7 +180,7 @@ Na fase 1 o `LoginSession` é trocado no lugar, sem preservar o formato antigo (
 
 - **P3 — visibilidade local depois que a esteira deixa de ser super-admin.** Opção A: quem filtra é o broker; executada pelo change dependente `delegate-api-visibility-to-broker` na fase 2 (ver D8 e a seção "P3" ao fim).
 - **Configuração nos serviços novos.** `LoginService`, `SessionRefresher` e `PlatformAccessResolver` recebem valores pelo construtor, não `Settings` (ver D15).
-- **Documentos do login e do whoami** montados no domínio (ver D13).
+- **Documentos do login e do whoami** montados na aplicação, em `application/models/` (ver D13).
 
 ## Riscos
 

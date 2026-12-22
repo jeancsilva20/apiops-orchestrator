@@ -123,3 +123,13 @@ def test_session_is_frozen():
     built = session()
     with pytest.raises(ValidationError):
         built.brokerUrl = "https://other.example.test"
+
+
+def test_scope_is_the_tokens_else_the_providers():
+    assert session().scope == "openid profile email"
+    assert session(token=token(scope="openid")).scope == "openid"
+
+
+def test_scope_is_none_when_nobody_has_one():
+    gateway = AuthProvider(name="esteira", type="gateway_app", brokerUrl=BROKER)
+    assert session(provider=gateway).scope is None

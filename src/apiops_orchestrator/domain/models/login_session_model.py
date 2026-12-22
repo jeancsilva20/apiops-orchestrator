@@ -24,6 +24,11 @@ class LoginSession(BaseModel):
     brokerUrl: NonBlankStr
     """The broker resolved at login, the only one commands read; the token's and the provider's are its inputs."""
 
+    @property
+    def scope(self) -> Optional[str]:
+        """The token's scope, else the provider's."""
+        return self.token.scope or self.provider.scope
+
     def is_expired(self, now: Optional[datetime] = None) -> bool:
         return self.token.is_expired(now)
 

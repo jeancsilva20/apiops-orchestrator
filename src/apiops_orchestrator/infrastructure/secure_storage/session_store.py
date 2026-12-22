@@ -17,16 +17,20 @@ from apiops_orchestrator.domain.ports.session_store_port import (
 logger = logging.getLogger(__name__)
 
 SESSION_FILE_NAME = ".sen_session"
+SAVE_FAILURE_MESSAGE = (
+    "Não foi possível gravar a sessão local (verifique as permissões do diretório do aplicativo)."
+)
+CLEAR_FAILURE_MESSAGE = (
+    "Não foi possível remover a sessão local (verifique as permissões do diretório do aplicativo)."
+)
 
 
 class SessionStore(SessionStorePort):
-    """Outbound adapter do port `SessionStorePort`: grava a sessão em arquivo
-    oculto, com escrita atômica e permissões restritivas.
+    """Outbound adapter of `SessionStorePort`: the session in a hidden file,
+    written atomically with owner-only permissions.
 
-    Default destination is the package directory (`PACKAGE_ROOT`), co-located
-    with the `.sen` credential file; callers may inject another `directory`
-    (tests use temporary paths). The same store exposes the reader used by
-    subsequent application executions.
+    Defaults to the package directory (`PACKAGE_ROOT`), next to the `.sen`
+    credential file; callers may inject another `directory`.
     """
 
     def __init__(self, directory: Optional[Path] = None) -> None:
@@ -34,12 +38,6 @@ class SessionStore(SessionStorePort):
         self.session_path = self.directory / SESSION_FILE_NAME
 
     def save(self, session: LoginSession) -> None:
-        # Persists the full session, including `adminAccessToken` for the
-        # super-admin profile (rev. of ADR 0002 — see openspec change
-        # store-admin-token-in-sen-session). Presence of the privileged token
-        # is guarded by the model itself; `exclude_none` keeps absent
-        # profile-conditional fields (e.g. adminAccessToken for developer)
-        # out of the file entirely.
         payload = session.model_dump_json(exclude_none=True)
         temp_path: Optional[Path] = None
         try:
@@ -62,17 +60,11 @@ class SessionStore(SessionStorePort):
                     temp_path.unlink(missing_ok=True)
                 except OSError:
                     logger.warning("auth.storage.temp_cleanup_failed")
-            raise SessionStoreError(
-                "Não foi possível gravar a sessão local (verifique as permissões do diretório do aplicativo)."
-            ) from exc
+            raise SessionStoreError(SAVE_FAILURE_MESSAGE) from exc
 
-    def load(self, now: Optional[datetime] = None) -> Optional[LoginSession]:
-        """Load the persisted session; the model is the validation authority.
-
-        Corrupt, legacy (flat), unknown-profile or token-less super-admin
-        files fail model validation and are treated as "session absent"
-        (forces re-login).
-        """
+    def load(
+        self, now: Optional[datetime] = None, include_expired: bool = False
+    ) -> Optional[LoginSession]:
         if not self.session_path.is_file():
             return None
         try:
@@ -81,11 +73,16 @@ class SessionStore(SessionStorePort):
         except (OSError, UnicodeError, ValidationError):
             logger.info("auth.session.file_unreadable")
             return None
-        current = now or datetime.now(timezone.utc)
-        if session.is_expired(current):
+        if not include_expired and session.is_expired(now or datetime.now(timezone.utc)):
             logger.info("auth.session.expired")
             return None
         return session
+
+    def clear(self) -> None:
+        try:
+            self.session_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise SessionStoreError(CLEAR_FAILURE_MESSAGE) from exc
 
     @staticmethod
     def _mark_hidden_on_windows(path: Path) -> None:
