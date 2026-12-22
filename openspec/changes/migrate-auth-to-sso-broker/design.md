@@ -48,6 +48,8 @@ O `sen` nunca recebe a lista inteira nem filtra localmente. `sen login` pede `GE
 
 Nome do provedor: parâmetro do caso de uso (`LoginService.login(provider_name=None)`) > `default_provider` recebido no construtor (o composition root passa `settings.SEN_PROVIDER`) > padrão da Auth API. A CLI passa o `--provider`; a esteira configura `SEN_PROVIDER`.
 
+Provedor nomeado e não oferecido (decidido em 22/12): o serviço devolve o erro tipado e só a CLI, em modo texto com terminal interativo, pergunta "Usar o provedor padrão? [s/N]" e, com sim, chama o caso de uso de novo sem nome. Em `-o json`/`-o yaml` ou sem terminal (esteira) é erro com código de saída: `SEN_PROVIDER` errado não pode cair em outro provedor sem ninguém ver.
+
 **Alternativa descartada:** baixar a lista inteira e escolher localmente, como a `feat/oidc-login`. Duplica no cliente uma regra que a API já tem, e um item não-`browser` na lista derrubava o login inteiro.
 
 ### D2 — O `type` do provedor escolhe o fluxo; a credencial não
