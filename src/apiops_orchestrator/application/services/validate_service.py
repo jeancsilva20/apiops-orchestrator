@@ -48,7 +48,7 @@ from apiops_orchestrator.application.services.revision_writer import (
     WrittenRevision,
 )
 from apiops_orchestrator.config.settings import Settings
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     SCHEMA_SEN_VALIDATE_V1,
     DOCUMENTATION_SCOPE,
     REPOSITORY_SCOPE,

@@ -25,7 +25,7 @@ from apiops_orchestrator.application.services.completeness_service import (
 from apiops_orchestrator.domain.models.catalog_revision_model import (
     CatalogRevisionCompleteness,
 )
-from apiops_orchestrator.domain.models.completeness_view import CompletenessView
+from apiops_orchestrator.application.models.completeness_view import CompletenessView
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
 from apiops_orchestrator.domain.ports.governance_api_port import GovernanceApiPort
 from apiops_orchestrator.domain.ports.manager_api_port import (

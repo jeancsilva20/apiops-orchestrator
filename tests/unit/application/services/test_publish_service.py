@@ -30,7 +30,7 @@ from apiops_orchestrator.application.services.publish_service import (
     require_pipeline,
 )
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
-from apiops_orchestrator.domain.models.publish_view import SCHEMA_SEN_PUBLISH_V1
+from apiops_orchestrator.application.models.publish_view import SCHEMA_SEN_PUBLISH_V1
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiGovernanceBlockedError,
     ManagerApiTransportRejectedError,

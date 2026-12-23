@@ -25,7 +25,7 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     RulerUnreachableError,
     ValidateError,
 )
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     DOCUMENTATION_SCOPE,
     DOCUMENTATION_UNCHANGED,
     DOCUMENTATION_UPDATED,

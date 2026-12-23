@@ -13,7 +13,7 @@ from apiops_orchestrator.application.services.contract_writer import (
     ContractWriter,
     PreparedContract,
 )
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     DOCUMENTATION_NOT_UPDATED,
     DOCUMENTATION_UNCHANGED,
     DOCUMENTATION_UPDATED,

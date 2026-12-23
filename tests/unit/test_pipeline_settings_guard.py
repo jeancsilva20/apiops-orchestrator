@@ -20,7 +20,7 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     ValidateError,
 )
 from apiops_orchestrator.application.services import deploy_service, publish_service
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     SCHEMA_SEN_VALIDATE_V1,
     PublicationResult,
     RulerSnapshot,

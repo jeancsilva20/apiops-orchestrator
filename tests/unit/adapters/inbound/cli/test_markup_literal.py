@@ -15,12 +15,12 @@ from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter 
 )
 from apiops_orchestrator.application.exceptions.validate_exceptions import ValidateError
 from apiops_orchestrator.domain.models.catalog_revision_model import CatalogRevisionInfo
-from apiops_orchestrator.domain.models.completeness_view import (
+from apiops_orchestrator.application.models.completeness_view import (
     CompletenessApi,
     CompletenessSuggestion,
     CompletenessView,
 )
-from apiops_orchestrator.domain.models.deploy_model import (
+from apiops_orchestrator.application.models.deploy_view import (
     SCHEMA_SEN_DEPLOY_V1,
     DeployEnvironment,
     DeployGovernance,
@@ -28,12 +28,12 @@ from apiops_orchestrator.domain.models.deploy_model import (
     DeployState,
     DeployView,
 )
-from apiops_orchestrator.domain.models.publish_view import (
+from apiops_orchestrator.application.models.publish_view import (
     SCHEMA_SEN_PUBLISH_V1,
     PublishView,
     RevisionDeployment,
 )
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     REPOSITORY_SCOPE,
     SCHEMA_SEN_VALIDATE_V1,
     SEVERITY_WARNING,

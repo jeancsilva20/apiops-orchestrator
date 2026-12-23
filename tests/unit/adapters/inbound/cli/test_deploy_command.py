@@ -11,7 +11,7 @@ from apiops_orchestrator.application.exceptions.deploy_exceptions import (
     DeployFailedError,
     DeployGovernanceBlockedError,
 )
-from apiops_orchestrator.domain.models.deploy_model import (
+from apiops_orchestrator.application.models.deploy_view import (
     SCHEMA_SEN_DEPLOY_V1,
     DeployEnvironment,
     DeployGovernance,
@@ -19,7 +19,7 @@ from apiops_orchestrator.domain.models.deploy_model import (
     DeployState,
     DeployView,
 )
-from apiops_orchestrator.domain.models.validate_view import ValidateApi, ValidateRevision
+from apiops_orchestrator.application.models.validate_view import ValidateApi, ValidateRevision
 
 runner = CliRunner()
 

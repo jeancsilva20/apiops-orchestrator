@@ -30,7 +30,7 @@ from apiops_orchestrator.application.services.sync_service import SyncService
 from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
-from apiops_orchestrator.domain.models.sync_view import MODE_CHECK, MODE_LOAD, SCHEMA_SEN_SYNC_V1
+from apiops_orchestrator.application.models.sync_view import MODE_CHECK, MODE_LOAD, SCHEMA_SEN_SYNC_V1
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
     ManagerApiTransportUnavailableError,

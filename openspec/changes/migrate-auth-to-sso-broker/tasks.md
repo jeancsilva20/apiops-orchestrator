@@ -61,5 +61,5 @@
 
 ## 7. Refactors após a autenticação (decididos em 22 e 23/12)
 
-- [ ] 7.1 Mover as views `validate`, `publish`, `completeness`, `deploy` e `sync` de `domain/models` para `application/models` (D13; decisão de 22/12)
+- [x] 7.1 Mover as views `validate`, `publish`, `completeness`, `deploy` e `sync` de `domain/models` para `application/models` (D13; decisão de 22/12)
 - [ ] 7.2 Tirar a dica de comando das exceções dos outros comandos (`sync_exceptions`, `validate_exceptions`, `listing_exceptions`, `completeness_exceptions`, `manager_failure_messages`) e dos services que restarem; a CLI acrescenta a dica por tipo de exceção, como no login (D17; padrões §5)

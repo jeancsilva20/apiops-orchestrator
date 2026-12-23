@@ -18,7 +18,7 @@ from apiops_orchestrator.application.services.deploy_service import DeployServic
 from apiops_orchestrator.domain.models.catalog_revision_model import (
     CatalogRevisionCompleteness,
 )
-from apiops_orchestrator.domain.models.deploy_model import SCHEMA_SEN_DEPLOY_V1
+from apiops_orchestrator.application.models.deploy_view import SCHEMA_SEN_DEPLOY_V1
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiGovernanceBlockedError,

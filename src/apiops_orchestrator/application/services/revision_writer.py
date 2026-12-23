@@ -42,7 +42,7 @@ from apiops_orchestrator.application.services.repo_importer_service import (
     RepoCanonicalReader,
     LoadedRepository,
 )
-from apiops_orchestrator.domain.models.validate_view import PublicationResult
+from apiops_orchestrator.application.models.validate_view import PublicationResult
 from apiops_orchestrator.domain.ports.local_file_importer_port import (
     LocalFileImporterPort,
 )

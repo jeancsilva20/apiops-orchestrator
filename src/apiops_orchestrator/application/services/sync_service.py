@@ -46,13 +46,13 @@ from apiops_orchestrator.application.services.repo_importer_service import (
 )
 from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
-from apiops_orchestrator.domain.models.sync_view import (
+from apiops_orchestrator.application.models.sync_view import (
     MODE_CHECK,
     MODE_LOAD,
     SCHEMA_SEN_SYNC_V1,
     SyncView,
 )
-from apiops_orchestrator.domain.models.validate_view import ValidateApi, ValidateRevision
+from apiops_orchestrator.application.models.validate_view import ValidateApi, ValidateRevision
 from apiops_orchestrator.domain.ports.governance_api_port import GovernanceApiPort
 from apiops_orchestrator.domain.ports.local_file_importer_port import (
     LocalFileImporterPort,

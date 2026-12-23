@@ -11,7 +11,7 @@ from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter 
 )
 from apiops_orchestrator.domain.models.api_catalog_model import ApiCatalogEntry
 from apiops_orchestrator.domain.models.catalog_revision_model import CatalogRevisionInfo
-from apiops_orchestrator.domain.models.completeness_view import (
+from apiops_orchestrator.application.models.completeness_view import (
     CompletenessApi,
     CompletenessContext,
     CompletenessSuggestion,

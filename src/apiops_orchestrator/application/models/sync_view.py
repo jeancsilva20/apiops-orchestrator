@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
-from apiops_orchestrator.domain.models.validate_view import ValidateApi, ValidateRevision
+from apiops_orchestrator.application.models.validate_view import ValidateApi, ValidateRevision
 from apiops_orchestrator.domain.services.revision_diff import Difference
 
 SCHEMA_SEN_SYNC_V1 = "apiops.sen-sync/v1"

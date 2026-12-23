@@ -58,21 +58,21 @@ from apiops_orchestrator.application.exceptions.deploy_exceptions import (
     DeployError,
     DeployFailedError,
 )
-from apiops_orchestrator.domain.models.completeness_view import CompletenessView
-from apiops_orchestrator.domain.models.deploy_model import DeployState, DeployView
+from apiops_orchestrator.application.models.completeness_view import CompletenessView
+from apiops_orchestrator.application.models.deploy_view import DeployState, DeployView
 from apiops_orchestrator.application.exceptions.sync_exceptions import (
     EXIT_DIFFERENCES,
     SyncError,
 )
-from apiops_orchestrator.domain.models.sync_view import MODE_CHECK, SyncView
+from apiops_orchestrator.application.models.sync_view import MODE_CHECK, SyncView
 from apiops_orchestrator.domain.services.revision_diff import (
     ABSENT,
     CUSTOM_TYPE,
     Difference,
     equivalent,
 )
-from apiops_orchestrator.domain.models.publish_view import PublishView
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.publish_view import PublishView
+from apiops_orchestrator.application.models.validate_view import (
     DOCUMENTATION_SCOPE,
     DOCUMENTATION_UNCHANGED,
     DOCUMENTATION_UPDATED,

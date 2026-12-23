@@ -10,8 +10,8 @@ Contrato: `apiops.sen-publish/v1`.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from apiops_orchestrator.domain.models.deploy_model import DeployEnvironment
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.deploy_view import DeployEnvironment
+from apiops_orchestrator.application.models.validate_view import (
     DocumentationResult,
     RequiredAttribute,
     GovernanceResult,

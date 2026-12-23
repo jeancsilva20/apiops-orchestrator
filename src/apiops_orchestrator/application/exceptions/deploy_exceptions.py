@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:  # pragma: no cover
-    from apiops_orchestrator.domain.models.deploy_model import DeployView
+    from apiops_orchestrator.application.models.deploy_view import DeployView
 
 NO_DEPLOYMENT = "Nenhum deploy foi feito."
 

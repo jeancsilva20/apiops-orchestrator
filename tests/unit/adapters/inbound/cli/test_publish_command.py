@@ -18,13 +18,13 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
 from apiops_orchestrator.application.services.publish_service import (
     PUBLISH_PIPELINE_ONLY,
 )
-from apiops_orchestrator.domain.models.deploy_model import DeployEnvironment
-from apiops_orchestrator.domain.models.publish_view import (
+from apiops_orchestrator.application.models.deploy_view import DeployEnvironment
+from apiops_orchestrator.application.models.publish_view import (
     SCHEMA_SEN_PUBLISH_V1,
     PublishView,
     RevisionDeployment,
 )
-from apiops_orchestrator.domain.models.validate_view import (
+from apiops_orchestrator.application.models.validate_view import (
     DOCUMENTATION_NOT_UPDATED,
     DocumentationResult,
     RequiredAttribute,
