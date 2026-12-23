@@ -13,6 +13,7 @@ from apiops_orchestrator.application.exceptions.login_exceptions import (
     BrowserAuthorizationUnavailableError,
     BrowserLoginUnsupportedError,
     CallbackMismatchError,
+    CredentialNotFoundError,
     FallbackBrokerNotHttpsError,
     IdentityProviderRefusedError,
     IdTokenMismatchError,
@@ -129,6 +130,7 @@ class FakeAuth(OrchestratorAuthPort):
         self.grant_error = grant_error
         self.providers_calls: List[tuple] = []
         self.grants: List[tuple] = []
+        self.credentials: List[tuple] = []
 
     def providers(self, name: Optional[str] = None, default_only: bool = False):
         self.providers_calls.append((name, default_only))
@@ -138,6 +140,12 @@ class FakeAuth(OrchestratorAuthPort):
 
     def grant_authorization_code(self, provider, grant):
         self.grants.append((provider.name, grant))
+        if self.grant_error is not None:
+            raise self.grant_error
+        return self.token_result
+
+    def grant_client_credentials(self, provider, credential_b64):
+        self.credentials.append((provider.name, credential_b64))
         if self.grant_error is not None:
             raise self.grant_error
         return self.token_result
@@ -281,8 +289,8 @@ def test_more_than_one_provider_is_a_protocol_error():
 @pytest.mark.parametrize(
     "provider, fragment",
     [
-        (app_provider(), "O provedor 'esteira' não é suportado nesta versão."),
         (app_provider(name="legacy", type="client_credentials"), "O provedor 'legacy' não é suportado nesta versão."),
+        (app_provider(name="saml", type="saml"), "O provedor 'saml' não é suportado nesta versão."),
     ],
 )
 def test_unsupported_provider_types_are_named_in_the_refusal(provider, fragment, caplog):
@@ -411,6 +419,74 @@ def test_malformed_id_token_is_a_protocol_error():
     with pytest.raises(IdTokenMismatchError):
         deps.service.login()
     assert deps.store.cleared == 1
+
+
+# --- gateway app -------------------------------------------------------------
+
+APP_CREDENTIAL = "QmFzZTY0OmJsb2I="
+
+
+def test_app_provider_runs_the_client_credentials_login():
+    app_token = token(refreshToken=None, idToken=None, brokerUrl=BROKER + "/app")
+    deps = Deps(
+        auth=FakeAuth(providers=[app_provider()], token_result=app_token), credential_b64=APP_CREDENTIAL
+    )
+
+    session = deps.service.login("esteira")
+
+    assert deps.auth.providers_calls == [("esteira", False)]
+    assert deps.auth.credentials == [("esteira", APP_CREDENTIAL)]
+    assert deps.auth.grants == [] and deps.browser.calls == []
+    assert deps.identity.calls == [(BROKER + "/app", ACCESS)]
+    assert session.provider.type == "gateway_app"
+    assert session.brokerUrl == BROKER + "/app"
+    assert session.token.refreshToken is None
+    assert deps.store.saved == [session]
+
+
+@pytest.mark.parametrize("credential", [None, "", "   "])
+def test_app_provider_without_credential_fails_before_the_token_and_keeps_the_session(credential, caplog):
+    deps = Deps(auth=FakeAuth(providers=[app_provider()]), credential_b64=credential)
+
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(CredentialNotFoundError) as excinfo:
+            deps.service.login("esteira")
+
+    assert excinfo.value.exit_code == 2
+    assert excinfo.value.message == "Credencial não encontrada."
+    assert deps.auth.providers_calls == [("esteira", False)]
+    assert deps.auth.credentials == [] and deps.identity.calls == []
+    assert deps.store.cleared == 0 and deps.store.saved == []
+    assert "auth.login.credential_missing" in caplog.text
+
+
+def test_credential_is_ignored_by_a_browser_provider():
+    deps = Deps(credential_b64=APP_CREDENTIAL)
+
+    deps.service.login()
+
+    assert deps.auth.credentials == []
+    assert len(deps.auth.grants) == 1 and deps.browser.calls == ["entra"]
+
+
+def test_app_token_refusal_shows_the_description_and_clears_the_session():
+    refusal = rejected(401, "invalid_client", "Unknown client")
+    deps = Deps(auth=FakeAuth(providers=[app_provider()], grant_error=refusal), credential_b64=APP_CREDENTIAL)
+
+    with pytest.raises(LoginRefusedError) as excinfo:
+        deps.service.login("esteira")
+
+    assert excinfo.value.message == "Login recusado: Unknown client"
+    assert deps.store.cleared == 1 and deps.store.saved == []
+
+
+def test_the_app_credential_never_reaches_the_logs(caplog):
+    deps = Deps(auth=FakeAuth(providers=[app_provider()]), credential_b64=APP_CREDENTIAL)
+
+    with caplog.at_level(logging.DEBUG):
+        deps.service.login("esteira")
+
+    assert APP_CREDENTIAL not in caplog.text and ACCESS not in caplog.text
 
 
 # --- broker resolution -------------------------------------------------------

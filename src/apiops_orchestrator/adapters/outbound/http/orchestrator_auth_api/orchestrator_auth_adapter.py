@@ -124,13 +124,21 @@ class OrchestratorAuthAdapter(OrchestratorAuthPort):
         }
         return self._token(form, provider)
 
+    def grant_client_credentials(self, provider: AuthProvider, credential_b64: str) -> IssuedToken:
+        form = {"grant_type": "client_credentials", "provider": provider.name}
+        return self._token(form, provider, authorization=f"Basic {credential_b64}")
+
     def grant_refresh_token(self, provider: AuthProvider, refresh_token: str) -> IssuedToken:
         form = {"grant_type": "refresh_token", "provider": provider.name, "refresh_token": refresh_token}
         return self._token(form, provider)
 
-    def _token(self, form: Dict[str, str], provider: AuthProvider) -> IssuedToken:
+    def _token(
+        self, form: Dict[str, str], provider: AuthProvider, authorization: Optional[str] = None
+    ) -> IssuedToken:
         url = build_login_url(self.auth_host, self.login_path)
         headers = {**self._headers(), "Content-Type": FORM_CONTENT_TYPE}
+        if authorization:
+            headers["Authorization"] = authorization
         logger.info("auth.token.request grant_type=%s", form.get("grant_type"))
         body = self._send("POST", url, headers=headers, log_prefix="auth.token", data=form)
         return self._token_from_wire(body, provider.name)

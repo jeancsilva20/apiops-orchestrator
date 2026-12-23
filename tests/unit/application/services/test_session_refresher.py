@@ -90,6 +90,9 @@ class FakeAuth(OrchestratorAuthPort):
     def grant_authorization_code(self, provider, grant):
         raise AssertionError("authorization code is not part of the refresh")
 
+    def grant_client_credentials(self, provider, credential_b64):
+        raise AssertionError("client credentials are not part of the refresh")
+
     def grant_refresh_token(self, provider, refresh_token):
         self.calls.append((provider.name, refresh_token))
         if self.error is not None:

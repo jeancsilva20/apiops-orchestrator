@@ -39,9 +39,9 @@
 
 ## 4. Fase 4 — Login pela App do gateway (`gateway_app`)
 
-- [ ] 4.1 `grant_client_credentials(provider, credential_b64)` no port e no adapter (Basic intacto, form com `provider`)
-- [ ] 4.2 `LoginService`: fluxo `gateway_app` com `SEN_CREDENTIALS` (ausente → `CredentialNotFoundError`, sem tocar na sessão); sessão sem refresh
-- [ ] 4.3 Testes: credencial ausente, Basic enviado intacto, corpo em form, `broker_url` da resposta apontando a rota `/app`, identidade da App pelo `/me`
+- [x] 4.1 `grant_client_credentials(provider, credential_b64)` no port e no adapter (Basic intacto, form com `provider`)
+- [x] 4.2 `LoginService`: fluxo `gateway_app` com `SEN_CREDENTIALS` (ausente → `CredentialNotFoundError`, sem tocar na sessão); sessão sem refresh
+- [x] 4.3 Testes: credencial ausente, Basic enviado intacto, corpo em form, `broker_url` da resposta apontando a rota `/app`, identidade da App pelo `/me`
 - [ ] 4.4 Teste na MAG: `sen login --provider <app>` + `SEN_CREDENTIALS` da App abrem sessão; `sen list api` roda pela rota `/app`; token vencido pede `sen login`
 
 ## 5. Fase 5 — Saída do login antigo

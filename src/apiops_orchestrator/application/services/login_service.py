@@ -14,6 +14,7 @@ from apiops_orchestrator.application.exceptions.login_exceptions import (
     BrowserAuthorizationUnavailableError,
     BrowserLoginUnsupportedError,
     CallbackMismatchError,
+    CredentialNotFoundError,
     FallbackBrokerNotHttpsError,
     IdentityProviderRefusedError,
     IdTokenMismatchError,
@@ -71,7 +72,8 @@ TokenFlow = Callable[[], IssuedToken]
 
 class LoginService:
     """`login(provider_name)`: the provider's `type` chooses the flow; every
-    failure after the provider is chosen discards the previous session.
+    failure after the token is requested discards the previous session, while
+    what fails before it (no browser flow, no App credential) keeps it.
 
     Failures are the subclasses of `LoginError`, which carry the text.
     """
@@ -85,6 +87,7 @@ class LoginService:
         *,
         fallback_broker_url: Optional[str] = None,
         auth_host: Optional[str] = None,
+        credential_b64: Optional[str] = None,
     ) -> None:
         self.auth = auth
         self.identity = identity
@@ -92,6 +95,7 @@ class LoginService:
         self.browser = browser
         self.fallback_broker_url = fallback_broker_url
         self.auth_host = auth_host
+        self.credential_b64 = credential_b64
 
     def login(self, provider_name: Optional[str] = None) -> LoginSession:
         set_span_id()
@@ -142,6 +146,7 @@ class LoginService:
     def _flow_for(self, provider: AuthProvider) -> TokenFlow:
         flows: Dict[ProviderType, Callable[[AuthProvider], TokenFlow]] = {
             ProviderType.BROWSER: self._browser_flow,
+            ProviderType.GATEWAY_APP: self._app_flow,
         }
         supported = provider.supported_type
         builder = flows.get(supported) if supported is not None else None
@@ -183,6 +188,21 @@ class LoginService:
         if problems:
             logger.error("auth.login.id_token_invalid checks=%s", ",".join(p.value for p in problems))
             raise IdTokenMismatchError()
+
+    # --- gateway app ----------------------------------------------------------
+
+    def _app_flow(self, provider: AuthProvider) -> TokenFlow:
+        credential = (self.credential_b64 or "").strip()
+        if not credential:
+            logger.error("auth.login.credential_missing")
+            raise CredentialNotFoundError()
+
+        def run() -> IssuedToken:
+            return self._call_auth(
+                "auth.login.token", lambda: self.auth.grant_client_credentials(provider, credential)
+            )
+
+        return run
 
     # --- token, broker, identity ---------------------------------------------
 

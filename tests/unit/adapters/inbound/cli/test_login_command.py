@@ -250,6 +250,19 @@ def test_protocol_failures_hint_to_retry(failure):
     assert "Tente `sen login` novamente." in _flat(result)
 
 
+def test_missing_credential_hints_where_to_put_it():
+    result = runner.invoke(
+        app,
+        ["sen", "login", "--provider", "esteira"],
+        obj=_obj_with(failing_exc=CredentialNotFoundError(), provider="esteira"),
+    )
+    assert result.exit_code == 2
+    assert (
+        "Credencial não encontrada. Informe a credencial no `.sen` do pacote "
+        "ou em `SEN_CREDENTIALS` e rode `sen login` de novo."
+    ) in _flat(result)
+
+
 def test_refusals_carry_no_hint():
     result = runner.invoke(app, ["sen", "login"], obj=_obj_with(failing_exc=LoginRefusedError("Unknown client")))
     assert result.exit_code == 3

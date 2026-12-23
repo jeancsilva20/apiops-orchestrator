@@ -8,7 +8,6 @@ from apiops_orchestrator.domain.ports.browser_authorization_port import Authoriz
 
 CATEGORIES = {
     m.LoginError,
-    m.CredentialNotFoundError,
     m.AuthenticationRejectedError,
     m.AuthenticationUnavailableError,
     m.LoginProtocolError,
@@ -20,6 +19,7 @@ SAMPLES = [
     (m.ProviderNotOfferedError("corp"), 2),
     (m.UnsupportedProviderError("esteira", "gateway_app"), 1),
     (m.BrowserLoginUnsupportedError(), 1),
+    (m.CredentialNotFoundError(), 2),
     (m.ManagerUnreachableError(), 1),
     *[(m.BrowserAuthorizationUnavailableError(reason), 1) for reason in AuthorizationUnavailability],
     (m.LoginRefusedError(), 3),
@@ -90,3 +90,4 @@ def test_categories_keep_the_generic_constructor():
     assert m.LoginError("x", exit_code=9).exit_code == 9
     assert m.AuthenticationRejectedError("x").exit_code == 3
     assert m.SessionPersistenceError("custom").message == "custom"
+    assert m.CredentialNotFoundError("custom").message == "custom"

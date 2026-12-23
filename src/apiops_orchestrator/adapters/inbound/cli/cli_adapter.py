@@ -38,6 +38,7 @@ from apiops_orchestrator.application.models.session_view import (
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
 from apiops_orchestrator.application.exceptions.login_exceptions import (
     CallbackMismatchError,
+    CredentialNotFoundError,
     IdTokenMismatchError,
     LoginError,
     NoDefaultProviderError,
@@ -381,6 +382,10 @@ LOGIN_HINTS: Tuple[Tuple[Type[LoginError], str], ...] = (
     (SessionMissingError, "Faça `sen login` e rode o comando novamente."),
     (NoDefaultProviderError, "Escolha um com `sen login --provider <nome>`."),
     (ProviderNotOfferedError, "Rode `sen login` sem `--provider` para usar o provedor padrão."),
+    (
+        CredentialNotFoundError,
+        "Informe a credencial no `.sen` do pacote ou em `SEN_CREDENTIALS` e rode `sen login` de novo.",
+    ),
     (UnexpectedResponseError, RETRY_LOGIN_HINT),
     (IdTokenMismatchError, RETRY_LOGIN_HINT),
     (CallbackMismatchError, RETRY_LOGIN_HINT),

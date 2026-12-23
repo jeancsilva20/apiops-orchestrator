@@ -65,5 +65,9 @@ class OrchestratorAuthPort(ABC):
         """Exchanges the authorization code grant (PKCE) for a token of `provider`."""
 
     @abstractmethod
+    def grant_client_credentials(self, provider: AuthProvider, credential_b64: str) -> IssuedToken:
+        """Exchanges the App credential, sent intact as `Authorization: Basic`, for a token of `provider`."""
+
+    @abstractmethod
     def grant_refresh_token(self, provider: AuthProvider, refresh_token: str) -> IssuedToken:
         """Renews a token of `provider`."""

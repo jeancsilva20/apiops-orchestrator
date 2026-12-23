@@ -60,6 +60,10 @@ def browser_provider() -> AuthProvider:
     )
 
 
+def app_provider() -> AuthProvider:
+    return AuthProvider(name="esteira", type="gateway_app", brokerUrl=BROKER + "/app")
+
+
 def grant() -> AuthorizationCodeGrant:
     return AuthorizationCodeGrant(
         code="c0d3", codeVerifier="v" * 43, redirectUri="http://127.0.0.1:5000/callback", nonce="n0nce"
@@ -224,6 +228,41 @@ def test_refresh_grant_is_a_form_post(mock_request):
     }
     assert token.refreshToken is None
     assert token.idToken is None
+
+
+APP_CREDENTIAL = "QmFzZTY0OmJsb2I="
+
+
+@patch(MOCK_PATH)
+def test_client_credentials_grant_sends_the_basic_intact_and_the_form(mock_request):
+    wire = {k: v for k, v in TOKEN_WIRE.items() if k not in ("id_token", "refresh_token")}
+    mock_request.return_value = {**wire, "provider": "esteira", "broker_url": BROKER + "/app"}
+
+    token = make_adapter().grant_client_credentials(app_provider(), APP_CREDENTIAL)
+
+    kwargs = mock_request.call_args.kwargs
+    assert kwargs["method"] == "POST"
+    assert kwargs["url"] == HOST + LOGIN_PATH
+    assert kwargs["headers"]["Authorization"] == "Basic " + APP_CREDENTIAL
+    assert kwargs["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+    assert kwargs["headers"]["client_id"] == "cli-channel"
+    assert kwargs["data"] == {"grant_type": "client_credentials", "provider": "esteira"}
+    assert "json" not in kwargs
+    assert token.brokerUrl == BROKER + "/app"
+    assert token.refreshToken is None and token.idToken is None
+
+
+@patch(MOCK_PATH)
+def test_client_credentials_refusal_carries_the_envelope_and_never_the_credential(mock_request, caplog):
+    mock_request.side_effect = rejected(401, {"error": "invalid_client", "description": "Unknown client"})
+
+    with caplog.at_level("DEBUG"):
+        with pytest.raises(AuthTransportRejectedError) as excinfo:
+            make_adapter().grant_client_credentials(app_provider(), APP_CREDENTIAL)
+
+    assert (excinfo.value.status_code, excinfo.value.error) == (401, "invalid_client")
+    assert excinfo.value.description == "Unknown client"
+    assert APP_CREDENTIAL not in caplog.text and APP_CREDENTIAL not in str(excinfo.value)
 
 
 @pytest.mark.parametrize(

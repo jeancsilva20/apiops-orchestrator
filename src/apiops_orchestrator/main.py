@@ -166,6 +166,7 @@ def build_login_service_factory():
             ),
             fallback_broker_url=settings.MANAGER_PROXY_URL,
             auth_host=settings.AUTH_HOST,
+            credential_b64=settings.SEN_CREDENTIALS,
         )
 
     return factory

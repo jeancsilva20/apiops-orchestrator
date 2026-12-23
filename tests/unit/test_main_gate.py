@@ -53,6 +53,7 @@ def test_login_service_factory_wires_the_adapters_from_settings(monkeypatch, tmp
     settings = _stub_settings(project_root=tmp_path / "repo")
     object.__setattr__(settings, "PACKAGE_ROOT", tmp_path)
     object.__setattr__(settings, "MANAGER_PROXY_URL", "https://gw.example.com/broker")
+    object.__setattr__(settings, "SEN_CREDENTIALS", "QmFzZTY0OmJsb2I=")
     monkeypatch.setattr(main_mod, "_load_settings", MagicMock(return_value=settings))
     seen = []
 
@@ -64,6 +65,7 @@ def test_login_service_factory_wires_the_adapters_from_settings(monkeypatch, tmp
     assert service.identity.consumer_client_id == "cli-channel"
     assert service.fallback_broker_url == "https://gw.example.com/broker"
     assert service.auth_host == "https://auth.example.com"
+    assert service.credential_b64 == "QmFzZTY0OmJsb2I="
     service.browser.on_authorization_url("https://idp/authorize")
     assert seen == ["https://idp/authorize"]
 

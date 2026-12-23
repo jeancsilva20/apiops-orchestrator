@@ -28,12 +28,6 @@ class LoginError(Exception):
 # --- categories ----------------------------------------------------------------
 
 
-class CredentialNotFoundError(LoginError):
-    """No credential available before any network call (`gateway_app` flow)."""
-
-    exit_code = 2
-
-
 class AuthenticationRejectedError(LoginError):
     """The platform or the identity provider refused the login."""
 
@@ -65,7 +59,7 @@ class SessionPersistenceError(LoginError):
         )
 
 
-# --- before the provider is chosen (the previous session is kept) ---------------
+# --- before any token request (the previous session is kept) ---------------------
 
 
 class LoginNotConfiguredError(LoginError):
@@ -109,6 +103,15 @@ class BrowserLoginUnsupportedError(LoginError):
 
     def __init__(self) -> None:
         super().__init__("Login pelo navegador não está disponível nesta instalação.")
+
+
+class CredentialNotFoundError(LoginError):
+    """A `gateway_app` provider was chosen and there is no App credential."""
+
+    exit_code = 2
+
+    def __init__(self, message: Optional[str] = None) -> None:
+        super().__init__(message or "Credencial não encontrada.")
 
 
 # --- unavailable ------------------------------------------------------------------
