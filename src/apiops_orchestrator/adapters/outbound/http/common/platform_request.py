@@ -6,10 +6,11 @@ consumer only sees the typed signals of `manager_api_port`.
 
 import json
 import logging
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from requests.exceptions import RequestException
 
+from apiops_orchestrator.adapters.outbound.http.common.error_envelope import error_envelope
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiResponseTooLargeError,
     ManagerApiTransportRejectedError,
@@ -77,12 +78,21 @@ def rejection_signal(
     return ManagerApiTransportRejectedError(**fields)
 
 
-def bearer_headers(token: str) -> Dict[str, str]:
-    """Headers of an authenticated JSON call."""
-    return {
+def bearer_headers(token: str, consumer_client_id: Optional[str] = None) -> Dict[str, str]:
+    """Headers of an authenticated JSON call; `client_id` names the channel to the gateway."""
+    headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+    if consumer_client_id:
+        headers["client_id"] = consumer_client_id
+    return headers
+
+
+def broker_description(body: Any) -> Optional[str]:
+    """`description` of a `{error, description}` envelope; None for the Manager's own bodies."""
+    error, description = error_envelope(body)
+    return description if error else None
 
 
 def platform_request(
@@ -120,6 +130,7 @@ def platform_request(
             code=exc.code,
             request_id=exc.request_id,
             messages=platform_messages(exc.body),
+            description=broker_description(exc.body),
         )
         raise rejection(exc, fields) from exc
     except HttpClientServerError as exc:

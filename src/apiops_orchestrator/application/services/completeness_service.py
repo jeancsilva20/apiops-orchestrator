@@ -114,7 +114,7 @@ class CompletenessService:
             return CompletenessDenied(revision_id)
         if kind is ManagerFailureKind.UNAUTHORIZED:
             return CompletenessUnauthorized()
-        return CompletenessPlatformError(manager_failure_message(kind))
+        return CompletenessPlatformError(manager_failure_message(kind, getattr(exc, "description", None)))
 
     def _soft_lookup_identity(self, api_id: int) -> Optional[ApiCatalogEntry]:
         """Identidade da API para quem vê tudo; falha degrada para identidade cega."""
@@ -146,7 +146,7 @@ class CompletenessService:
             return CompletenessApiNotFound(api_id)
         if kind is ManagerFailureKind.UNAUTHORIZED:
             return CompletenessUnauthorized()
-        return CompletenessPlatformError(manager_failure_message(kind))
+        return CompletenessPlatformError(manager_failure_message(kind, getattr(exc, "description", None)))
 
     def _build_api_block(
         self, api_id: int, entry: Optional[ApiCatalogEntry]

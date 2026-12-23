@@ -14,8 +14,7 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     InvalidContractError,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
-    classify_manager_failure,
-    manager_failure_message,
+    manager_failure_text,
 )
 from apiops_orchestrator.application.services.repo_importer_service import (
     LoadedRepository,
@@ -251,7 +250,7 @@ class ContractWriter:
 
     def _failure_warning(self, text: str, exc: ManagerApiError) -> str:
         logger.info("%s.contract.failure type=%s", self._command, type(exc).__name__)
-        family = manager_failure_message(classify_manager_failure(exc))
+        family = manager_failure_text(exc)
         return f"{text}\n{family}" if family else text
 
     def _rejection_warning(self, exc: ManagerApiTransportRejectedError) -> str:

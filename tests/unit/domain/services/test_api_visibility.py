@@ -79,12 +79,6 @@ def test_absent_context_denies_by_default():
     assert visible_to(visibility, "isaac.machado", ["APIOps"]) is False
 
 
-def test_super_admin_sees_everything():
-    visibility = _catalog(contextType="GROUP", contextGroupName="Outro")
-
-    assert visible_to(visibility, None, None, super_admin=True) is True
-
-
 # --- GET /apis/{id} (formato sondado em 21/10/2026) ---------------------------
 
 

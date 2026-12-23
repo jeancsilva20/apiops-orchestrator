@@ -813,3 +813,17 @@ def test_untranslated_manager_signal_keeps_command_exit_code():
 
     assert result.exit_code == 2
     assert "sen login" in result.output
+
+
+def test_network_command_without_session_hints_the_login():
+    from apiops_orchestrator.application.exceptions.platform_access_exceptions import SessionMissingError
+
+    def factory():
+        raise SessionMissingError()
+
+    result = runner.invoke(app, ["sen", "list", "api"], obj={"api_listing_service_factory": factory})
+
+    assert result.exit_code == 1
+    assert "Sessão inválida ou ausente. Faça `sen login` e rode o comando novamente." in " ".join(
+        result.output.split()
+    )

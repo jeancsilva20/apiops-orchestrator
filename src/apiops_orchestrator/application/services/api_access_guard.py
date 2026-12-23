@@ -6,26 +6,23 @@ from apiops_orchestrator.domain.services.api_visibility import visible_to
 
 
 class ApiAccessGuard:
-    """Aplica a regra de `api-visibility` à sessão do usuário.
+    """Applies the `api-visibility` rule to the session's identity.
 
-    Devolve só a decisão: cada comando responde à API invisível com a própria
-    exceção, como responde à API inexistente.
+    Returns only the decision: each command answers an invisible API with its
+    own exception, as it answers a missing one. Leaves with the change
+    `delegate-api-visibility-to-broker`.
     """
 
     def __init__(self, session: Optional[LoginSession]):
         self._session = session
 
     def sees_everything(self) -> bool:
-        """Sem sessão ou sessão de super admin: nenhuma API é escondida."""
-        return self._session is None or self._session.is_super_admin
+        """Without a session nothing is hidden."""
+        return self._session is None
 
     def can_see(self, visibility: ApiVisibility) -> bool:
-        """Diz se a sessão enxerga a API com essa visibilidade."""
+        """Whether the session's identity sees an API with this visibility."""
         if self._session is None:
             return True
-        return visible_to(
-            visibility,
-            self._session.userName,
-            list(self._session.userGroups or []),
-            self._session.is_super_admin,
-        )
+        identity = self._session.identity
+        return visible_to(visibility, identity.name, list(identity.groups))

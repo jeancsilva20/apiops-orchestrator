@@ -55,7 +55,7 @@ def _catalog_access_error(
         if api_id is not None:
             return ApiNotFound(api_id)
         kind = ManagerFailureKind.INTERNAL
-    return ApiCollectionError(manager_failure_message(kind))
+    return ApiCollectionError(manager_failure_message(kind, getattr(exc, "description", None)))
 
 
 class ApiListingService:
@@ -99,11 +99,8 @@ class ApiListingService:
         if api_id is not None:
             return [self._visible_detail(api_id)]
 
-        if self.session is not None:
-            super_admin = self.session.is_super_admin
-            groups = list(self.session.userGroups or [])
-            if not super_admin and not groups:
-                raise InsufficientSessionError()
+        if self.session is not None and not self.session.identity.groups:
+            raise InsufficientSessionError()
 
         self._validate_window(offset, limit)
 

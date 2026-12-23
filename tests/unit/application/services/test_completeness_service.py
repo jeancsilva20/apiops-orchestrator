@@ -33,6 +33,28 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
     ManagerApiTransportUnavailableError,
 )
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
+from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
+
+BROKER = "https://auth.example.com/cli-2/broker/v1"
+
+
+def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
+    """A browser session of `name` in `groups` (APIOps by default)."""
+    return LoginSession(
+        provider=AuthProvider(
+            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
+            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
+        ),
+        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
+        identity=UserIdentity(
+            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
+        ),
+        brokerUrl=BROKER,
+    )
+
 
 READING = CatalogRevisionCompleteness(
     score=85.0, suggestions=["primeira dica", "segunda dica", "terceira dica"]
@@ -177,31 +199,17 @@ class TestDegradableIdentity:
 
 class TestVisibilityMatrix:
     @staticmethod
-    def _session(profile: str = "developer", groups=None):
-        from apiops_orchestrator.domain.models.login_session_model import (
-            PROFILE_SUPER_ADMIN,
-            LoginSession,
-        )
-
-        if profile == PROFILE_SUPER_ADMIN:
-            return LoginSession.model_validate({
-                "accessToken": "x", "tokenType": "Bearer", "expiresIn": 3600,
-                "scope": "list", "profile": profile, "adminAccessToken": "adm",
-            })
-        return LoginSession.model_validate({
-            "accessToken": "x", "tokenType": "Bearer", "expiresIn": 3600,
-            "scope": "list", "profile": profile,
-            "userName": "isaac.machado", "userEmail": "i@sensedia.com",
-            "userGroups": groups if groups is not None else ["APIOps"],
-        })
+    def _session(groups=None):
+        return _browser_session(groups)
 
     @classmethod
     def _completeness(
-        cls, port, identity_override: dict, profile: str = "developer", revision_id=5513
+        cls, port, identity_override: dict, revision_id=5513, with_session=True
     ) -> CompletenessView:
         port.get_revision_completeness.return_value = READING
         port.list_api_detail.return_value = _translate_row({**IDENTITY_ROW, **identity_override})
-        service = CompletenessService(port, _governance(), session=cls._session(profile=profile))
+        session = cls._session() if with_session else None
+        service = CompletenessService(port, _governance(), session=session)
         return service.get_completeness(375, revision_id)
 
     def test_dev_reads_the_api_before_the_completeness(self, port):
@@ -238,11 +246,11 @@ class TestVisibilityMatrix:
         assert view.api.name == "Manager Training 1.0"
         assert view.api.context is not None and view.api.context.type == "me"
 
-    def test_super_admin_sees_regardless_of_context(self, port):
+    def test_without_session_sees_regardless_of_context(self, port):
         view = self._completeness(
             port,
             {"contextType": "GROUP", "contextGroupName": "AnotherTeam"},
-            profile="super-admin",
+            with_session=False,
         )
 
         assert view.api.name == "Manager Training 1.0"
@@ -258,8 +266,8 @@ class TestVisibilityMatrix:
         assert str(excinfo.value) == str(CompletenessNotFound(9175))
         port.get_revision_completeness.assert_not_called()
 
-    def test_super_admin_keeps_reading_a_revision_outside_the_frame(self, port):
-        view = self._completeness(port, {}, profile="super-admin", revision_id=9175)
+    def test_without_session_keeps_reading_a_revision_outside_the_frame(self, port):
+        view = self._completeness(port, {}, revision_id=9175, with_session=False)
 
         assert view.revision_number is None
         assert view.score == 85.0

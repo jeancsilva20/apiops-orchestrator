@@ -30,7 +30,10 @@ from apiops_orchestrator.application.services.sync_service import SyncService
 from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 from apiops_orchestrator.domain.models.sync_view import MODE_CHECK, MODE_LOAD, SCHEMA_SEN_SYNC_V1
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
@@ -172,17 +175,26 @@ def _service(manager=None, writer=None, session=None, governance=None):
     )
 
 
-def _dev_session(groups=("APIOps",)):
+BROKER = "https://auth.example.com/cli-2/broker/v1"
+
+
+def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
+    """A browser session of `name` in `groups` (APIOps by default)."""
     return LoginSession(
-        accessToken="t",
-        tokenType="Bearer",
-        expiresIn=3600,
-        scope="read",
-        profile="developer",
-        userName="dev",
-        userEmail="dev@x.com",
-        userGroups=list(groups),
+        provider=AuthProvider(
+            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
+            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
+        ),
+        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
+        identity=UserIdentity(
+            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
+        ),
+        brokerUrl=BROKER,
     )
+
+
+def _dev_session(groups=("APIOps",)):
+    return _browser_session(groups, name="dev")
 
 
 # --- carga -------------------------------------------------------------------
@@ -257,17 +269,6 @@ def test_api_inexistente_e_invisivel_respondem_igual(tmp_path):
         assert info.value.exit_code == 3 and writer.written is None
         assert not any(c.startswith("get_revision") for c in manager.calls)
     assert messages[0] == messages[1] and "417" in messages[0]
-
-
-def test_super_admin_enxerga_api_de_outro_grupo(tmp_path):
-    manager = ManagerFake()
-    manager.api["visibility"] = {"visibilityType": "GROUP", "groupVisibility": {"name": "Outro"}}
-    admin = LoginSession(
-        accessToken="t", tokenType="Bearer", expiresIn=3600, scope="all",
-        profile="super-admin", adminAccessToken="a",
-    )
-    view = _service(manager, session=admin).sync(tmp_path, api_id=417, revision_number=2)
-    assert view.mode == MODE_LOAD
 
 
 def test_revisao_inexistente_lista_as_disponiveis(tmp_path):

@@ -138,7 +138,7 @@ Todo comando que fala com o Manager ou com o Adaptive Governance SHALL obter o a
 #### Scenario: Sem sessão
 
 - **WHEN** o usuário executa um comando de rede sem sessão válida
-- **THEN** o comando falha com "Sessão inválida ou ausente: faça `sen login`" e exit code diferente de `0`, sem chamada à plataforma
+- **THEN** o comando falha com "Sessão inválida ou ausente." seguida da orientação de fazer `sen login`, com exit code diferente de `0`, sem chamada à plataforma
 
 #### Scenario: Broker recusa a chamada
 

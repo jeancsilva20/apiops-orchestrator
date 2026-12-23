@@ -357,7 +357,9 @@ class SyncService:
             if kind is ManagerFailureKind.NOT_FOUND:
                 return None
             if kind in (ManagerFailureKind.UNAUTHORIZED, ManagerFailureKind.FORBIDDEN):
-                raise SessionRejectedError(manager_failure_message(kind) or "") from exc
+                raise SessionRejectedError(
+                    manager_failure_message(kind, getattr(exc, "description", None)) or ""
+                ) from exc
             if kind is ManagerFailureKind.UNAVAILABLE:
                 raise ManagerUnavailableError() from exc
             status = exc.status_code if isinstance(exc, ManagerApiTransportRejectedError) else None

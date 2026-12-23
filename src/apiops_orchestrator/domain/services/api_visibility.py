@@ -25,12 +25,8 @@ def visible_to(
     visibility: ApiVisibility,
     username: Optional[str],
     groups: Optional[List[str]],
-    super_admin: bool = False,
 ) -> bool:
     """Diz se a sessão enxerga a API; tipo ausente ou desconhecido nega."""
-    if super_admin:
-        return True
-
     folded_username = _fold_stripped(username)
     folded_groups = {_fold_stripped(g) for g in (groups or [])}
 

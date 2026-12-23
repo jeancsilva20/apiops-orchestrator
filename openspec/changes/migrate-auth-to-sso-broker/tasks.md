@@ -7,8 +7,8 @@
 
 ## 1. Fase 1 — Login SSO (`browser`)
 
-- [ ] 1.1 Modelos (camelCase como os demais; wire traduzido no adapter): `AuthProvider` (`name`, `type`, `isDefault`, `brokerUrl`; `issuer`, `clientId`, `scope` no `browser`), `ProviderType`, `IssuedToken` (`expiresAt` ao receber, `idToken` excluído da gravação), `UserIdentity` (`name`, `email`, `groups`), `AuthorizationCodeRequest`/`AuthorizationCodeCallback` (`authorization_code_model.py`), `AuthorizationCodeGrant` (`token_grant_model.py`), `NonBlankStr`/`MaskedReprModel` (`field_types.py`)
-- [ ] 1.2 `domain/services/authorization_code_flow.py`: PKCE S256, `state`, `nonce`, URL de autorização e leitura do retorno; `domain/services/auth_id_token_validator.py` (`iss`, `aud`/`azp`, `nonce`; sem `exp`)
+- [x] 1.1 Modelos (camelCase como os demais; wire traduzido no adapter): `AuthProvider` (`name`, `type`, `isDefault`, `brokerUrl`; `issuer`, `clientId`, `scope` no `browser`), `ProviderType`, `IssuedToken` (`expiresAt` ao receber, `idToken` excluído da gravação), `UserIdentity` (`name`, `email`, `groups`), `AuthorizationCodeRequest`/`AuthorizationCodeCallback` (`authorization_code_model.py`), `AuthorizationCodeGrant` (`token_grant_model.py`), `NonBlankStr`/`MaskedReprModel` (`field_types.py`)
+- [x] 1.2 `domain/services/authorization_code_flow.py`: PKCE S256, `state`, `nonce`, URL de autorização e leitura do retorno; `domain/services/auth_id_token_validator.py` (`iss`, `aud`/`azp`, `nonce`; sem `exp`)
 - [x] 1.3 `OrchestratorAuthPort` novo: `providers(name, default_only)`, `grant_authorization_code`, `grant_refresh_token` (o `grant_client_credentials` entra na fase 4); sinais com `error`/`description`
 - [x] 1.4 `OrchestratorAuthAdapter`: `GET /providers` com filtros, grants em form, validação da resposta para os modelos, `build_providers_url` (derivação de `AUTH_LOGIN_PATH` + `AUTH_PROVIDERS_PATH`)
 - [x] 1.5 `BrowserAuthorizationPort` e `adapters/outbound/oidc/browser_authorization_adapter.py` (well-known direto no IdP, `issuer` idêntico, servidor de retorno em `127.0.0.1`, primeira resposta só, `Host` e `state` conferidos, 300 s, `on_authorization_url` injetado, abertura no WSL)
@@ -23,18 +23,18 @@
 
 ## 2. Fase 2 — Comandos pelo broker
 
-- [ ] 2.1 `PlatformAccess` e `PlatformAccessResolver.resolve()` (sessão nova, broker da sessão, `GATEWAY_CLIENT_ID`; sem sessão → `AuthenticationRejectedError`)
-- [ ] 2.2 `bearer_headers(token, consumer_client_id)`; `ManagerApiAdapter` e `GovernanceApiAdapter` montados com `host=access.base_url` e o `client_id`; `_build_platform_adapters` sem `HOST`
-- [ ] 2.3 `platform_request`: envelope `{error, description}` nas mensagens; `401` do broker → "faça `sen login`"
-- [ ] 2.4 Remover `AdminTokenProvider`, `session_access.py`, `session_access_guard.py`, `AccessDeniedError`, `require_access` das factories; `ApiAccessGuard` e `ApiListingService` sem `is_super_admin`
+- [x] 2.1 `PlatformAccess` e `PlatformAccessResolver.resolve()` (sessão nova, broker da sessão, `GATEWAY_CLIENT_ID`; sem sessão → `SessionMissingError`, categoria `AuthenticationRejectedError`)
+- [x] 2.2 `bearer_headers(token, consumer_client_id)`; `ManagerApiAdapter` e `GovernanceApiAdapter` montados com `host=access.baseUrl` e o `client_id`; `_build_platform_adapters` sem `HOST`
+- [x] 2.3 `platform_request`: envelope `{error, description}` em `ManagerApiTransportRejectedError.description`, mostrada por `manager_failure_text` nas recusas; `401` do broker → "Sessão inválida ou ausente." + dica da CLI (D17)
+- [x] 2.4 Remover `AdminTokenProvider`, `session_access.py`, `session_access_guard.py`, `AccessDeniedError`, `require_access` das factories; `ApiAccessGuard` e `ApiListingService` sem `is_super_admin`
 - [ ] 2.5 Arquivar `enforce-api-visibility`; escrever e aplicar o change `delegate-api-visibility-to-broker`: saem `ApiAccessGuard`, `api_visibility.py`, `api_visibility_model.py`, a filtragem client-side do `sen list` e as checagens de visibilidade em `completeness`, `validate`, `sync`, `publish` e `deploy`; deltas em `api-visibility`, `sen-list`, `sen-completeness`, `sen-validate`
-- [ ] 2.6 Testes: resolvedor (sessão válida, ausente, vencida), headers com e sem `client_id`, envelope de erro, factories sem guard, listing sem super-admin; remover `test_admin_token_provider`, `test_session_access*`, `test_session_access_wiring` (os de visibilidade saem no change dependente)
+- [x] 2.6 Testes: resolvedor (sessão válida, ausente, vencida), headers com e sem `client_id`, envelope de erro, factories sem guard, listing sem super-admin; remover `test_admin_token_provider`, `test_session_access*`, `test_session_access_wiring` (os de visibilidade saem no change dependente)
 - [ ] 2.7 Teste na MAG: `sen list api`, `sen completeness`, `sen validate` na API-lab pelo broker; recusa do broker aparece com a `description`; o que o broker responde para API invisível em lista, `GET /apis/{id}`, completeness e validate, para pessoa e para a esteira
 
 ## 3. Fase 3 — Renovação da sessão
 
-- [ ] 3.1 `SessionRefresher.refresh_if_needed(now)` (D7), chamado no `resolve()`
-- [ ] 3.2 Testes: longe de vencer (não renova), na margem, vencida com refresh (renova e regrava mantendo identidade/provedor/broker), rotação do refresh, falha do grant (sessão segue ausente), sessão sem refresh (não toca)
+- [x] 3.1 `SessionRefresher.refresh_if_needed(now)` (D7), chamado no `resolve()`
+- [x] 3.2 Testes: longe de vencer (não renova), na margem, vencida com refresh (renova e regrava mantendo identidade/provedor/broker), rotação do refresh, falha do grant (sessão segue ausente), sessão sem refresh (não toca)
 - [ ] 3.3 Teste na MAG: sessão de navegador com `expiresAt` forçado para o passado é renovada por um `sen list api` sem `sen login`
 
 ## 4. Fase 4 — Login pela App do gateway (`gateway_app`)

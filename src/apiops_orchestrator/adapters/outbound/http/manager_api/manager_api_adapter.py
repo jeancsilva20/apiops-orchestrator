@@ -18,14 +18,13 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiUnexpectedResponseError,
 )
 from apiops_orchestrator.domain.models.api_catalog_model import ApiCatalogEntry
-from apiops_orchestrator.domain.models.api_model import Api, Revision, WireModel
+from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
 from apiops_orchestrator.domain.models.api_visibility_model import OwnershipContext
 from apiops_orchestrator.domain.models.catalog_revision_model import (
     CatalogRevision,
     CatalogRevisionCompleteness,
 )
-from apiops_orchestrator.config.settings import Settings
 from apiops_orchestrator.infrastructure.exceptions.http_client_exceptions import (
     HttpClient4xxError,
 )
@@ -213,14 +212,22 @@ def _translate_completeness(raw: Any) -> CatalogRevisionCompleteness:
 
 
 class ManagerApiAdapter(ManagerApiPort):
-    def __init__(self, token: str, base_path: str, max_retries: int, settings: Optional[Settings] = None):
-        self.host = settings.HOST if settings is not None else None
+    def __init__(
+        self,
+        host: str,
+        token: str,
+        base_path: str,
+        max_retries: int,
+        consumer_client_id: Optional[str] = None,
+    ):
+        self.host = host.rstrip("/")
         self.token = token
+        self.consumer_client_id = consumer_client_id
         self.base_path = base_path
         self.max_retries = max_retries
 
     def _get_headers(self) -> Dict[str, str]:
-        return bearer_headers(self.token)
+        return bearer_headers(self.token, self.consumer_client_id)
 
     def _request(
         self,

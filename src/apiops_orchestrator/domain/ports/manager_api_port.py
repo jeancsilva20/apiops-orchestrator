@@ -22,6 +22,7 @@ class ManagerApiTransportRejectedError(ManagerApiError):
     gateway) servem só ao log — nunca à saída do usuário. `messages` são os
     motivos em texto humano que a plataforma devolveu, já desembrulhados do
     envelope; quem decide exibi-los é o caso de uso (ex.: recusa de escrita).
+    `description` é a do envelope `{error, description}` do broker, quando houver.
     """
 
     def __init__(
@@ -31,8 +32,10 @@ class ManagerApiTransportRejectedError(ManagerApiError):
         code: Optional[str] = None,
         request_id: Optional[str] = None,
         messages: Optional[List[str]] = None,
+        description: Optional[str] = None,
     ) -> None:
         self.status_code = status_code
+        self.description = description
         self.title = title
         self.code = code
         self.request_id = request_id

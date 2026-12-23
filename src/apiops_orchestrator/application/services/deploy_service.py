@@ -30,8 +30,7 @@ from apiops_orchestrator.application.services.governance_precheck_service import
     GovernancePrecheckService,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
-    classify_manager_failure,
-    manager_failure_message,
+    manager_failure_text,
 )
 from apiops_orchestrator.application.services.repo_importer_service import (
     RepoCanonicalReader,
@@ -380,13 +379,13 @@ class DeployService:
                     f"  - {m}" for m in reasons
                 )
             else:
-                body = manager_failure_message(classify_manager_failure(exc)) or (
+                body = manager_failure_text(exc) or (
                     INTERNAL_ERROR_MESSAGE
                 )
             raise self._failure(base, body, attempted=True) from exc
         except ManagerApiError as exc:
             logger.info("deploy.falha_transporte type=%s", type(exc).__name__)
-            body = manager_failure_message(classify_manager_failure(exc)) or (
+            body = manager_failure_text(exc) or (
                 INTERNAL_ERROR_MESSAGE
             )
             raise self._failure(

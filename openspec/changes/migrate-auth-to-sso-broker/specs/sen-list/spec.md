@@ -2,7 +2,7 @@
 
 ### Requirement: Fonte do token das APIs administrativas (sessão pelo broker)
 
-As chamadas da listagem SHALL usar o token da sessão do `sen login` como `Authorization: Bearer` ao broker gravado na sessão (`brokerUrl`), obtido num único ponto central do caso de uso (o resolvedor de acesso à plataforma), pelo qual todo comando que toca o Manager ou o Adaptive Governance SHALL passar. Nenhum caminho SHALL obter, guardar ou enviar token de super admin. Sem sessão válida, o comando SHALL falhar com "Sessão inválida ou ausente: faça `sen login`", `exit 1`, sem valores; nenhum token SHALL ser logado (ADR 0005).
+As chamadas da listagem SHALL usar o token da sessão do `sen login` como `Authorization: Bearer` ao broker gravado na sessão (`brokerUrl`), obtido num único ponto central do caso de uso (o resolvedor de acesso à plataforma), pelo qual todo comando que toca o Manager ou o Adaptive Governance SHALL passar. Nenhum caminho SHALL obter, guardar ou enviar token de super admin. Sem sessão válida, o comando SHALL falhar com "Sessão inválida ou ausente." seguida da orientação de fazer `sen login`, `exit 1`, sem valores; nenhum token SHALL ser logado (ADR 0005).
 
 #### Scenario: Sessão válida
 
@@ -17,7 +17,7 @@ As chamadas da listagem SHALL usar o token da sessão do `sen login` como `Autho
 #### Scenario: Sem sessão
 
 - **WHEN** não há sessão válida e `sen list api` roda
-- **THEN** o comando falha com "Sessão inválida ou ausente: faça `sen login`", `exit 1`, sem chamada ao broker
+- **THEN** o comando falha com "Sessão inválida ou ausente." seguida da orientação de fazer `sen login`, `exit 1`, sem chamada ao broker
 
 #### Scenario: Broker recusa
 

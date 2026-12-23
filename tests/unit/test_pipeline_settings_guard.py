@@ -102,7 +102,7 @@ def test_factory_recusa_fora_da_esteira_antes_de_autenticar(monkeypatch, constru
     monkeypatch.setattr(main_mod, "_load_settings", MagicMock(return_value=FORA_DA_ESTEIRA))
     monkeypatch.setattr(
         main_mod,
-        "_build_admin_token",
+        "_build_platform_access",
         MagicMock(side_effect=AssertionError("não pode autenticar fora da esteira")),
     )
 

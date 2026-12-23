@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 from requests.exceptions import ConnectionError as RequestsConnectionError
@@ -6,7 +6,6 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from apiops_orchestrator.adapters.outbound.http.governance_api.governance_api_adapter import (
     GovernanceApiAdapter,
 )
-from apiops_orchestrator.config.settings import Settings
 from apiops_orchestrator.domain.models.governance_model import (
     GovernanceAvailability,
     WorkflowStage,
@@ -33,9 +32,7 @@ ATTRIBUTES = [{"id": 96, "name": "CLI", "tags": []}]
 
 @pytest.fixture
 def adapter():
-    settings = Mock(spec=Settings)
-    settings.HOST = "http://urltest.com"
-    return GovernanceApiAdapter(token="token123", max_retries=3, settings=settings)
+    return GovernanceApiAdapter(host="http://urltest.com", token="token123", max_retries=3)
 
 
 def _forbidden(body):

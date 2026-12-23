@@ -8,7 +8,6 @@ from apiops_orchestrator.adapters.outbound.http.common.platform_request import (
     bearer_headers,
     platform_request,
 )
-from apiops_orchestrator.config.settings import Settings
 from apiops_orchestrator.domain.models.governance_model import (
     GovernanceAvailability,
     WorkflowStage,
@@ -56,16 +55,19 @@ def _stage(row: Any) -> Optional[WorkflowStage]:
 
 
 class GovernanceApiAdapter(GovernanceApiPort):
-    def __init__(self, token: str, max_retries: int, settings: Settings):
-        self.host = settings.HOST
+    def __init__(
+        self, host: str, token: str, max_retries: int, consumer_client_id: Optional[str] = None
+    ):
+        self.host = host.rstrip("/")
         self.token = token
+        self.consumer_client_id = consumer_client_id
         self.max_retries = max_retries
         self._availability: Optional[GovernanceAvailability] = None
         self._attributes: Optional[List[Dict[str, Any]]] = None
         self._stages_cache: Dict[int, List[WorkflowStage]] = {}
 
     def _get_headers(self) -> Dict[str, str]:
-        return bearer_headers(self.token)
+        return bearer_headers(self.token, self.consumer_client_id)
 
     def _request(self, method: str, endpoint: str, **kwargs: Any) -> Any:
         kwargs.setdefault("max_retries", self.max_retries)

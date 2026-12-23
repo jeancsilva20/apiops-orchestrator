@@ -31,7 +31,10 @@ from apiops_orchestrator.application.exceptions.listing_exceptions import (
     ApiNotFound,
     InsufficientSessionError,
 )
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 
 
 def _wire(raw) -> ApiCatalogEntry:
@@ -50,22 +53,26 @@ def _governance(availability=GovernanceAvailability.ENABLED):
     return port
 
 
-def _make_session(profile: str = "developer", groups=None) -> LoginSession:
-    payload = {
-        "accessToken": "x",
-        "tokenType": "Bearer",
-        "expiresIn": 3600,
-        "scope": "list",
-        "profile": profile,
-        "userName": "isaac.machado",
-        "userEmail": "isaac.machado@sensedia.com",
-        "userGroups": groups,
-    }
-    if profile == "developer":
-        payload["userGroups"] = groups if groups is not None else ["APIOps"]
-    else:
-        payload["adminAccessToken"] = "admin"
-    return LoginSession.model_validate(payload)
+BROKER = "https://auth.example.com/cli-2/broker/v1"
+
+
+def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
+    """A browser session of `name` in `groups` (APIOps by default)."""
+    return LoginSession(
+        provider=AuthProvider(
+            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
+            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
+        ),
+        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
+        identity=UserIdentity(
+            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
+        ),
+        brokerUrl=BROKER,
+    )
+
+
+def _make_session(groups=None) -> LoginSession:
+    return _browser_session(groups)
 
 
 class TestApiListingService:
@@ -262,27 +269,10 @@ class TestVisibilityOnListing:
 
         assert [entry.id for entry in result] == [1, 4]
 
-    def test_super_admin_session_sees_everything(self, mock_manager_api):
+    def test_session_without_groups_blocked(self, mock_manager_api):
         service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api,
-            session=_make_session(profile="super-admin"),
+            governance_api=_governance(), manager_api=mock_manager_api, session=_make_session(groups=[])
         )
-
-        result = service.list_apis()
-
-        assert [entry.id for entry in result] == [1, 2, 3, 4]
-
-    def test_developer_session_without_groups_blocked(
-        self, mock_manager_api
-    ):
-        # Sessao defensiva (o modelo valida e impede o estado em producao);
-        # exercita a defesa em profundidade do service.
-        session = MagicMock(spec=LoginSession)
-        session.is_super_admin = False
-        session.userName = "isaac.machado"
-        session.userGroups = []
-
-        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api, session=session)
 
         with pytest.raises(InsufficientSessionError, match="grupos de acesso"):
             service.list_apis()
@@ -318,13 +308,11 @@ class TestVisibilityOnListing:
         assert str(invisivel.value) == str(inexistente.value)
         mock_manager_api.list_catalog_apis.assert_not_called()
 
-    def test_drill_down_of_super_admin_ignores_visibility(self, mock_manager_api):
+    def test_drill_down_without_session_ignores_visibility(self, mock_manager_api):
         mock_manager_api.list_api_detail.return_value = _wire(
             {"apiId": 9, "contextType": "GROUP", "contextGroupName": "Lab-tech"}
         )
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api, session=_make_session(profile="super-admin")
-        )
+        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api, session=None)
 
         assert [entry.id for entry in service.list_apis(api_id=9)] == [9]
 
@@ -599,10 +587,10 @@ class _PagedCatalog:
         )
 
 
-def _paged_service(catalog, profile="developer"):
+def _paged_service(catalog, with_session=True):
     port = MagicMock(spec=ManagerApiPort)
     port.list_catalog_apis.side_effect = catalog
-    session = _make_session(profile=profile, groups=["APIOps"])
+    session = _make_session(groups=["APIOps"]) if with_session else None
     return ApiListingService(governance_api=_governance(), manager_api=port, session=session)
 
 
@@ -699,10 +687,10 @@ class TestPagedCatalogScan:
 
         assert [e.id for e in result] == list(range(1, 30))
 
-    def test_super_admin_sends_offset_straight_to_the_server(self):
+    def test_without_session_the_offset_goes_straight_to_the_server(self):
         catalog = _PagedCatalog([_catalog_row(i, False) for i in range(1, 128)])
 
-        result = _paged_service(catalog, profile="super-admin").list_apis(offset=50, limit=10)
+        result = _paged_service(catalog, with_session=False).list_apis(offset=50, limit=10)
 
         assert [e.id for e in result] == list(range(51, 61))
         assert catalog.calls == [{"limit": 25, "offset": 50, "query": None}]

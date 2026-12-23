@@ -117,36 +117,27 @@ class _RecordingManager:
 
 @pytest.fixture(scope="module")
 def manager():
-    from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter import (
-        ManagerApiAdapter,
-    )
-    from apiops_orchestrator.main import _build_admin_token, _load_settings
+    from apiops_orchestrator.main import _build_platform_access, _load_settings, _manager_adapter
 
     from _wire import WireManager
 
     settings = _load_settings()
     return _RecordingManager(
         WireManager(
-            ManagerApiAdapter(
-                token=_build_admin_token(settings),
-                base_path="/api-manager/api/v3/",
-                max_retries=3,
-                settings=settings,
-            )
+            _manager_adapter(_build_platform_access(settings))
         )
     )
 
 
 def _governance_adapter():
-    from apiops_orchestrator.adapters.outbound.http.governance_api.governance_api_adapter import (
-        GovernanceApiAdapter,
+    from apiops_orchestrator.main import (
+        _build_platform_access,
+        _governance_adapter as _governance_on_broker,
+        _load_settings,
     )
-    from apiops_orchestrator.main import _build_admin_token, _load_settings
 
     settings = _load_settings()
-    return GovernanceApiAdapter(
-        token=_build_admin_token(settings), max_retries=3, settings=settings
-    )
+    return _governance_on_broker(_build_platform_access(settings))
 
 
 @pytest.fixture(scope="module")

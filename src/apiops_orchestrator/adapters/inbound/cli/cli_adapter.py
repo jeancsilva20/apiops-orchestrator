@@ -44,6 +44,9 @@ from apiops_orchestrator.application.exceptions.login_exceptions import (
     ProviderNotOfferedError,
     UnexpectedResponseError,
 )
+from apiops_orchestrator.application.exceptions.platform_access_exceptions import (
+    SessionMissingError,
+)
 from apiops_orchestrator.application.exceptions.completeness_exceptions import (
     CompletenessError,
 )
@@ -88,8 +91,7 @@ from apiops_orchestrator.application.exceptions.manager_failure_messages import 
     INTERNAL_ERROR_MESSAGE,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
-    classify_manager_failure,
-    manager_failure_message,
+    manager_failure_text,
 )
 from apiops_orchestrator.domain.ports.manager_api_port import ManagerApiError
 
@@ -257,8 +259,8 @@ def _exit_on_unexpected(exc: Exception, command: str, exit_code: int = 1) -> NoR
 
     Two categorized errors can still arrive here because service factories
     run inside the command's `try`: incomplete configuration (`CliError`) and
-    the admin-token resolution refusal (`LoginError`, which orients
-    `sen login`). Both keep their educational message. A Manager signal that
+    the platform access refusal (`LoginError`, completed here with the
+    `sen login` hint). Both keep their educational message. A Manager signal that
     no use case translated (e.g. a 401 on a call the service does not wrap)
     gets the shared family message, so an expired session still says
     `sen login`. Anything else is an internal error for the user; type and
@@ -269,10 +271,10 @@ def _exit_on_unexpected(exc: Exception, command: str, exit_code: int = 1) -> NoR
         _print_error(exc.message)
         raise typer.Exit(code=exc.exit_code)
     if isinstance(exc, LoginError):
-        _print_error(exc.message)
+        _print_error(_login_message(exc))
         raise typer.Exit(code=1)
     if isinstance(exc, ManagerApiError):
-        message = manager_failure_message(classify_manager_failure(exc))
+        message = manager_failure_text(exc)
         logger.info(
             "cli.manager_failure command=%s type=%s", command, type(exc).__name__
         )
@@ -376,6 +378,7 @@ def _confirm_default_provider() -> bool:
 
 RETRY_LOGIN_HINT = "Tente `sen login` novamente."
 LOGIN_HINTS: Tuple[Tuple[Type[LoginError], str], ...] = (
+    (SessionMissingError, "Faça `sen login` e rode o comando novamente."),
     (NoDefaultProviderError, "Escolha um com `sen login --provider <nome>`."),
     (ProviderNotOfferedError, "Rode `sen login` sem `--provider` para usar o provedor padrão."),
     (UnexpectedResponseError, RETRY_LOGIN_HINT),
@@ -389,9 +392,14 @@ def _login_hint(exc: LoginError) -> Optional[str]:
     return next((hint for kind, hint in LOGIN_HINTS if isinstance(exc, kind)), None)
 
 
-def _exit_on_login_error(exc: LoginError, with_hint: bool = True) -> NoReturn:
+def _login_message(exc: LoginError, with_hint: bool = True) -> str:
+    """The use case's text followed by the command to run next, when there is one."""
     hint = _login_hint(exc) if with_hint else None
-    _print_error(f"{exc.message} {hint}" if hint else exc.message, label="Erro de login:")
+    return f"{exc.message} {hint}" if hint else exc.message
+
+
+def _exit_on_login_error(exc: LoginError, with_hint: bool = True) -> NoReturn:
+    _print_error(_login_message(exc, with_hint), label="Erro de login:")
     raise typer.Exit(code=exc.exit_code)
 
 
@@ -2060,8 +2068,8 @@ def sync(
         _print_error(e.message)
         raise typer.Exit(code=e.exit_code)
     except LoginError as e:
-        # Sem sessão, token expirado ou fora do time APIOps: exit 2 da tabela do sync.
-        _print_error(e.message)
+        # Sem sessão ou token expirado: exit 2 da tabela do sync.
+        _print_error(_login_message(e))
         raise typer.Exit(code=2)
     except Exception as e:
         _exit_on_unexpected(e, command="sync")

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter import (
     ManagerApiAdapter,
     _translate_completeness,
@@ -14,7 +14,6 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportUnavailableError,
     ManagerApiUnexpectedResponseError,
 )
-from apiops_orchestrator.config.settings import Settings
 from apiops_orchestrator.infrastructure.exceptions.http_client_exceptions import (
     HttpClient4xxError,
     HttpClientServerError,
@@ -29,16 +28,14 @@ def load_completeness_fixture() -> dict:
 MOCK_PATH = "apiops_orchestrator.infrastructure.utils.http_client.HttpClient.request"
 
 @pytest.fixture
-def mock_settings():
-    settings = Mock(spec=Settings)
-    settings.HOST = "http://urltest.com"
-    return settings
+def host():
+    return "http://urltest.com"
 
 
-def test_get_api_calls_retry_util_correctly(mock_settings):
+def test_get_api_calls_retry_util_correctly(host):
     token = "password123"
     adapter = ManagerApiAdapter(token=token, base_path="/api-manager/api/v3/", max_retries=3,
-                                settings=mock_settings)
+                                host=host)
     expected_response = {"id": 123, "status": "ok"}
 
     with patch(MOCK_PATH) as mock_request:
@@ -54,26 +51,52 @@ def test_get_api_calls_retry_util_correctly(mock_settings):
         )
 
 
-def test_get_api_re_raises_exception(mock_settings):
+def test_get_api_translates_a_4xx_into_the_port_signal(host):
     adapter = ManagerApiAdapter(
         token="token",
         base_path="/base/",
         max_retries=1,
-        settings=mock_settings
+        host=host
     )
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
             status_code=401, title="Unauthorized", detail="Authentication required"
         )
 
-        with pytest.raises(HttpClient4xxError) as excinfo:
+        with pytest.raises(ManagerApiTransportRejectedError) as excinfo:
             adapter.get_api_by_id(123)
 
         assert excinfo.value.status_code == 401
 
-def test_get_custom_interceptor_by_id_success(mock_settings):
+
+def test_channel_header_goes_with_the_bearer(host):
+    adapter = ManagerApiAdapter(
+        host=host, token="t", base_path="/api-manager/api/v3/", max_retries=3, consumer_client_id="cli-channel"
+    )
+    with patch(MOCK_PATH) as mock_request:
+        mock_request.return_value = {"id": 123, "status": "ok"}
+        adapter.get_api_by_id(123)
+        assert mock_request.call_args.kwargs["headers"] == {
+            "Authorization": "Bearer t",
+            "Content-Type": "application/json",
+            "client_id": "cli-channel",
+        }
+
+
+def test_broker_url_with_trailing_slash_is_joined_once():
+    adapter = ManagerApiAdapter(
+        host="https://gw.example.com/cli-2/broker/v1/", token="t", base_path="/api-manager/api/v3/", max_retries=3
+    )
+    with patch(MOCK_PATH) as mock_request:
+        mock_request.return_value = {"id": 123, "status": "ok"}
+        adapter.get_api_by_id(123)
+        assert mock_request.call_args.kwargs["url"] == (
+            "https://gw.example.com/cli-2/broker/v1/api-manager/api/v3/apis/123"
+        )
+
+def test_get_custom_interceptor_by_id_success(host):
     adapter = ManagerApiAdapter(token="password123", base_path="/api-manager/api/v3/", max_retries=3,
-                                settings=mock_settings)
+                                host=host)
     api_response = {"id": "8", "name": "test-interceptor", "script": "ok"}
 
     with patch(MOCK_PATH) as mock_request:
@@ -82,9 +105,9 @@ def test_get_custom_interceptor_by_id_success(mock_settings):
 
         assert result == api_response
 
-def test_get_api_by_id_with_param_success(mock_settings):
+def test_get_api_by_id_with_param_success(host):
     adapter = ManagerApiAdapter(token="token123", base_path="/api-manager/api/v3/", max_retries=3,
-                                settings=mock_settings)
+                                host=host)
     api_id = 456
     expected_response = {"id": api_id, "name": "API 456"}
 
@@ -105,10 +128,10 @@ def test_get_api_by_id_with_param_success(mock_settings):
 # Catalogo api-finder (fonte da listagem) — sondas r5 ancoradas
 # ---------------------------------------------------------------------------
 
-def test_list_catalog_apis_hits_finder_with_params_and_reads_count(mock_settings):
+def test_list_catalog_apis_hits_finder_with_params_and_reads_count(host):
     adapter = ManagerApiAdapter(
         token="tok", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
     with patch(MOCK_PATH) as mock_req:
@@ -134,10 +157,10 @@ def test_list_catalog_apis_hits_finder_with_params_and_reads_count(mock_settings
         )
 
 
-def test_list_catalog_apis_default_orders_by_api_id_asc(mock_settings):
+def test_list_catalog_apis_default_orders_by_api_id_asc(host):
     adapter = ManagerApiAdapter(
         token="tok", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
     with patch(MOCK_PATH) as mock_req:
@@ -149,10 +172,10 @@ def test_list_catalog_apis_default_orders_by_api_id_asc(mock_settings):
         assert params["orderBy"] == "apiId" and params["sort"] == "asc"
 
 
-def test_list_catalog_apis_degrades_total_without_count_header(mock_settings):
+def test_list_catalog_apis_degrades_total_without_count_header(host):
     adapter = ManagerApiAdapter(
         token="tok", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
     with patch(MOCK_PATH) as mock_req:
@@ -164,10 +187,10 @@ def test_list_catalog_apis_degrades_total_without_count_header(mock_settings):
         assert len(page.rows) == 1 and page.rows[0].id == 7
 
 
-def test_list_catalog_apis_non_list_payload_normalizes_to_empty(mock_settings):
+def test_list_catalog_apis_non_list_payload_normalizes_to_empty(host):
     adapter = ManagerApiAdapter(
         token="tok", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
     with patch(MOCK_PATH) as mock_req:
@@ -178,10 +201,10 @@ def test_list_catalog_apis_non_list_payload_normalizes_to_empty(mock_settings):
         assert page.rows == []
 
 
-def test_list_catalog_apis_hits_finder_with_window_defaults(mock_settings):
+def test_list_catalog_apis_hits_finder_with_window_defaults(host):
     adapter = ManagerApiAdapter(
         token="tok", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
     with patch(MOCK_PATH) as mock_req:
@@ -193,10 +216,10 @@ def test_list_catalog_apis_hits_finder_with_window_defaults(mock_settings):
         assert params["_limit"] == "1" and params["orderBy"] == "apiId"
 
 
-def _make_adapter(mock_settings):
+def _make_adapter(host):
     return ManagerApiAdapter(
         token="token123", base_path="/api-manager/api/v3/", max_retries=3,
-        settings=mock_settings,
+        host=host,
     )
 
 
@@ -204,8 +227,8 @@ def _make_adapter(mock_settings):
 # Completeness por revisão
 # ---------------------------------------------------------------------------
 
-def test_get_revision_completeness_hits_manager_endpoint_with_fixture_payload(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_get_revision_completeness_hits_manager_endpoint_with_fixture_payload(host):
+    adapter = _make_adapter(host)
     bean = load_completeness_fixture()
 
     with patch(MOCK_PATH) as mock_request:
@@ -245,8 +268,8 @@ def test_translate_completeness_anomalous_wire_degrades_to_zero(monkeypatch=None
     assert empty.score == 0.0 and empty.suggestions == []
 
 
-def test_get_revision_completeness_4xx_raises_transport_rejected_signal(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_get_revision_completeness_4xx_raises_transport_rejected_signal(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -259,8 +282,8 @@ def test_get_revision_completeness_4xx_raises_transport_rejected_signal(mock_set
         assert excinfo.value.status_code == 404
 
 
-def test_get_revision_completeness_exhausted_5xx_raises_transport_unavailable_signal(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_get_revision_completeness_exhausted_5xx_raises_transport_unavailable_signal(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClientServerError("Bad Gateway: upstream exploded")
@@ -268,8 +291,8 @@ def test_get_revision_completeness_exhausted_5xx_raises_transport_unavailable_si
         with pytest.raises(ManagerApiTransportUnavailableError):
             adapter.get_revision_completeness(5513)
 
-def test_list_catalog_apis_sends_offset_for_paging(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_list_catalog_apis_sends_offset_for_paging(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.return_value = ([], {"count": "127"})
@@ -282,8 +305,8 @@ def test_list_catalog_apis_sends_offset_for_paging(mock_settings):
         assert "pagamentos" in params["customSearch"]
 
 
-def test_413_raises_response_too_large_signal_still_a_rejection(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_413_raises_response_too_large_signal_still_a_rejection(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -303,8 +326,8 @@ def test_413_raises_response_too_large_signal_still_a_rejection(mock_settings):
     assert excinfo.value.request_id == "143ba864-1f30"
 
 
-def test_rejection_diagnostics_are_logged_at_info_without_token(mock_settings, caplog):
-    adapter = _make_adapter(mock_settings)
+def test_rejection_diagnostics_are_logged_at_info_without_token(host, caplog):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -339,8 +362,8 @@ GOVERNANCE_412_BODY = {
 }
 
 
-def test_governance_412_becomes_governance_signal_with_workflow_and_raw(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_governance_412_becomes_governance_signal_with_workflow_and_raw(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -356,8 +379,8 @@ def test_governance_412_becomes_governance_signal_with_workflow_and_raw(mock_set
     assert signal.raw == GOVERNANCE_412_BODY
 
 
-def test_412_without_governance_path_stays_a_plain_rejection(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_412_without_governance_path_stays_a_plain_rejection(host):
+    adapter = _make_adapter(host)
     body = {"errors": [{"message": "revision is locked"}]}
 
     with patch(MOCK_PATH) as mock_request:
@@ -382,8 +405,8 @@ def test_412_without_governance_path_stays_a_plain_rejection(mock_settings):
         ("plain text body", []),
     ],
 )
-def test_platform_messages_unwraps_envelope_defensively(mock_settings, body, expected):
-    adapter = _make_adapter(mock_settings)
+def test_platform_messages_unwraps_envelope_defensively(host, body, expected):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -400,8 +423,8 @@ def test_platform_messages_unwraps_envelope_defensively(mock_settings, body, exp
 # ---------------------------------------------------------------------------
 
 
-def test_deploy_revision_posta_o_corpo_da_ui_e_devolve_o_id(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_deploy_revision_posta_o_corpo_da_ui_e_devolve_o_id(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.return_value = {"id": 267}
@@ -432,9 +455,9 @@ def test_deploy_revision_posta_o_corpo_da_ui_e_devolve_o_id(mock_settings):
     ],
 )
 def test_deploy_revision_recusa_carrega_a_mensagem_da_plataforma(
-    mock_settings, status, body, expected
+    host, status, body, expected
 ):
-    adapter = _make_adapter(mock_settings)
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClient4xxError(
@@ -447,8 +470,8 @@ def test_deploy_revision_recusa_carrega_a_mensagem_da_plataforma(
     assert excinfo.value.messages == expected
 
 
-def test_deploy_revision_5xx_esgotado_vira_indisponivel(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_deploy_revision_5xx_esgotado_vira_indisponivel(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.side_effect = HttpClientServerError("Internal Server Error")
@@ -456,8 +479,8 @@ def test_deploy_revision_5xx_esgotado_vira_indisponivel(mock_settings):
             adapter.deploy_revision(7, None)
 
 
-def test_get_revision_swagger_reads_the_revision_swagger(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_get_revision_swagger_reads_the_revision_swagger(host):
+    adapter = _make_adapter(host)
     swagger = {"openapi": "3.0.0", "paths": {}}
 
     with patch(MOCK_PATH) as mock_request:
@@ -469,8 +492,8 @@ def test_get_revision_swagger_reads_the_revision_swagger(mock_settings):
     assert kwargs["url"] == "http://urltest.com/api-manager/api/v3/revisions/9554/swagger"
 
 
-def test_get_revision_swagger_outside_json_is_an_unexpected_response(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_get_revision_swagger_outside_json_is_an_unexpected_response(host):
+    adapter = _make_adapter(host)
 
     with patch(MOCK_PATH) as mock_request:
         mock_request.return_value = "openapi: 3.0.0"
@@ -478,8 +501,8 @@ def test_get_revision_swagger_outside_json_is_an_unexpected_response(mock_settin
             adapter.get_revision_swagger(9554)
 
 
-def test_update_revision_swagger_puts_the_whole_document(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_update_revision_swagger_puts_the_whole_document(host):
+    adapter = _make_adapter(host)
     document = {"openapi": "3.0.0", "paths": {"/t": {}}}
 
     with patch(MOCK_PATH) as mock_request:
@@ -492,8 +515,8 @@ def test_update_revision_swagger_puts_the_whole_document(mock_settings):
     assert kwargs["json"] == document
 
 
-def test_update_revision_swagger_rejection_carries_the_platform_reasons(mock_settings):
-    adapter = _make_adapter(mock_settings)
+def test_update_revision_swagger_rejection_carries_the_platform_reasons(host):
+    adapter = _make_adapter(host)
     body = {"result": "failure", "errors": [{"message": "Invalid swagger"}], "status": 400}
 
     with patch(MOCK_PATH) as mock_request:
@@ -504,9 +527,9 @@ def test_update_revision_swagger_rejection_carries_the_platform_reasons(mock_set
     assert excinfo.value.messages == ["Invalid swagger"]
 
 
-def test_list_custom_interceptors_returns_catalog_models(mock_settings):
+def test_list_custom_interceptors_returns_catalog_models(host):
     adapter = ManagerApiAdapter(token="t", base_path="/api-manager/api/v3/", max_retries=3,
-                                settings=mock_settings)
+                                host=host)
     wire = [
         {"id": 32, "name": "Release Notes", "script": "//release", "abort": False, "tags": ["APIOps"]},
         {"id": 33, "name": "CyberArk", "script": "//auth"},
@@ -521,9 +544,9 @@ def test_list_custom_interceptors_returns_catalog_models(mock_settings):
     assert mock_request.call_args.kwargs["url"] == "http://urltest.com/api-manager/api/v3/custom-interceptors"
 
 
-def test_list_custom_interceptors_rejects_non_list(mock_settings):
+def test_list_custom_interceptors_rejects_non_list(host):
     adapter = ManagerApiAdapter(token="t", base_path="/api-manager/api/v3/", max_retries=3,
-                                settings=mock_settings)
+                                host=host)
     with patch(MOCK_PATH) as mock_request:
         mock_request.return_value = {"message": "x"}
         with pytest.raises(ManagerApiUnexpectedResponseError):

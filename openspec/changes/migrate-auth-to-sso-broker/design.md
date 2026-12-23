@@ -99,7 +99,7 @@ O `/me` é chamado no login, não a cada comando: a sessão é o retrato do logi
 PlatformAccessResolver(session_store, auth_port, consumer_client_id).resolve() -> PlatformAccess(base_url, access_token, consumer_client_id)
 ```
 
-Substitui o `AdminTokenProvider`. Carrega a sessão (renovando antes, D7), e devolve o broker da sessão, o token do usuário e o `consumer_client_id` recebido no construtor (o composition root passa `settings.GATEWAY_CLIENT_ID`). Sem sessão válida levanta `AuthenticationRejectedError` ("Sessão inválida ou ausente: faça `sen login`"). O composition root monta `ManagerApiAdapter` e `GovernanceApiAdapter` com `host=access.base_url`; `HOST` não entra na composição (ver P2).
+Substitui o `AdminTokenProvider`. Carrega a sessão (renovando antes, D7), e devolve o broker da sessão, o token do usuário e o `consumer_client_id` recebido no construtor (o composition root passa `settings.GATEWAY_CLIENT_ID`). Sem sessão válida levanta `SessionMissingError` (categoria `AuthenticationRejectedError`, texto "Sessão inválida ou ausente."; a dica do `sen login` é da CLI, D17). O composition root monta `ManagerApiAdapter` e `GovernanceApiAdapter` com `host=access.baseUrl`; `HOST` não entra na composição (ver P2).
 
 **Alternativa descartada:** `settings.model_copy(update={"HOST": broker})`, como a `feat/oidc-login`. Esconde a troca de destino dentro de um objeto de configuração e deixa a application sabendo de `Settings`.
 
@@ -114,7 +114,7 @@ Saem `session_access.py`, `session_access_guard.py`, `Access`, `require_access`,
 - `require_pipeline` (`EXECUTION_MODE`) em `publish` e `deploy`: régua e confirmação, não autorização;
 - a visibilidade local de API (`ApiAccessGuard`, `api_visibility.py`, filtragem client-side do `sen list`, checagens em `completeness`, `validate`, `sync`, `publish` e `deploy`) **também sai**, pela decisão P3 (opção A): quem filtra é o broker. A regra está em quatro specs (`api-visibility`, `sen-list`, `sen-completeness`, `sen-validate`) escritas pelo change `enforce-api-visibility`, ainda não arquivado, e o requirement "Filtragem de visibilidade client-side" se justifica pela premissa que o broker derruba ("o token é de super admin e compartilhado, então só o cliente conhece o usuário"). Por isso a retirada é um change dependente, `delegate-api-visibility-to-broker`, escrito e aplicado dentro da fase 2, depois de arquivar o `enforce-api-visibility`. Até lá, `ApiAccessGuard` só perde o caminho `is_super_admin`.
 
-Recusas do broker: `401` → "Sessão inválida ou ausente: faça `sen login`"; `403` e `4xx` com envelope → a `description` do broker, com a orientação do comando ("Nada foi publicado."). O `platform_request` passa a reconhecer `{error, description}` ao lado do envelope `errors[].message` do Manager, então `ManagerApiTransportRejectedError.messages` traz a `description` e os comandos não mudam.
+Recusas do broker: `401` → a família "sessão inválida ou expirada" do tradutor de falhas do Manager (a dica do comando migra para a CLI na fase 7, D17); `403` e `4xx` com envelope → a `description` do broker, com a orientação do comando ("Nada foi publicado."). O `platform_request` passa a reconhecer `{error, description}` ao lado do envelope `errors[].message` do Manager: `ManagerApiTransportRejectedError` ganha o campo `description` (só do envelope do broker; `messages` segue com as do Manager) e `manager_failure_text(exc)` a mostra nas recusas `403` e nas falhas internas, então os comandos não mudam.
 
 ### D9 — `client_id` do canal só para o gateway
 

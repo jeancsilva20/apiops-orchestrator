@@ -10,6 +10,7 @@ import pytest
 import apiops_orchestrator.main as main_mod
 from apiops_orchestrator.adapters.inbound.cli.cli_adapter import CliError
 from apiops_orchestrator.config.settings import Settings
+from apiops_orchestrator.domain.models.platform_access_model import PlatformAccess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHONPATH_SRC = str(REPO_ROOT / "src")
@@ -75,6 +76,52 @@ def test_login_service_factory_without_a_hook_discards_the_url(monkeypatch, tmp_
     service = main_mod.build_login_service_factory()()
 
     assert service.browser.on_authorization_url("https://idp/authorize") is None
+
+
+def test_platform_access_is_resolved_from_the_session_store_and_the_auth_api(monkeypatch, tmp_path):
+    settings = _stub_settings(project_root=tmp_path / "repo")
+    object.__setattr__(settings, "PACKAGE_ROOT", tmp_path)
+    resolver = MagicMock()
+    resolver_cls = MagicMock(return_value=resolver)
+    monkeypatch.setattr(main_mod, "PlatformAccessResolver", resolver_cls)
+
+    access = main_mod._build_platform_access(settings)
+
+    assert access is resolver.resolve.return_value
+    store, auth, channel = resolver_cls.call_args.args
+    assert store.session_path == tmp_path / ".sen_session"
+    assert auth.auth_host == "https://auth.example.com"
+    assert auth.consumer_client_id == "cli-channel"
+    assert channel == "cli-channel"
+
+
+def test_platform_adapters_point_at_the_broker_of_the_session():
+    access = PlatformAccess(
+        baseUrl="https://gw.example.com/broker", accessToken="tok", consumerClientId="cli-channel"
+    )
+
+    manager = main_mod._manager_adapter(access)
+    governance = main_mod._governance_adapter(access)
+
+    for adapter in (manager, governance):
+        assert adapter.host == "https://gw.example.com/broker"
+        assert adapter.token == "tok"
+        assert adapter.consumer_client_id == "cli-channel"
+
+
+def test_listing_factory_builds_the_service_on_the_broker_without_a_guard(monkeypatch, tmp_path):
+    settings = _stub_settings(project_root=tmp_path / "repo")
+    object.__setattr__(settings, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(main_mod, "_load_settings", MagicMock(return_value=settings))
+    access = PlatformAccess(baseUrl="https://gw.example.com/broker", accessToken="tok")
+    monkeypatch.setattr(main_mod, "_build_platform_access", MagicMock(return_value=access))
+
+    service = main_mod.build_listing_service_factory()()
+
+    assert service.manager_api.host == "https://gw.example.com/broker"
+    assert service.governance_api.host == "https://gw.example.com/broker"
+    assert service.manager_api.consumer_client_id is None
+    assert service.session is None
 
 
 def test_session_store_factory_does_not_load_settings(monkeypatch):

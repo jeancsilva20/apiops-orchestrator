@@ -30,7 +30,10 @@ from apiops_orchestrator.application.exceptions.manager_failure_messages import 
 )
 from apiops_orchestrator.application.services.validate_service import ValidateService
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiGovernanceBlockedError,
     ManagerApiTransportRejectedError,
@@ -316,23 +319,26 @@ GRUPO_ALHEIO = {
 }
 
 
-def _sessao(perfil="developer"):
-    data = {
-        "accessToken": "x",
-        "tokenType": "Bearer",
-        "expiresIn": 3600,
-        "scope": "validate",
-        "profile": perfil,
-    }
-    if perfil == "developer":
-        data.update(
-            userName="isaac.machado",
-            userEmail="isaac.machado@sensedia.com",
-            userGroups=["APIOps"],
-        )
-    else:
-        data["adminAccessToken"] = "admin"
-    return LoginSession.model_validate(data)
+BROKER = "https://auth.example.com/cli-2/broker/v1"
+
+
+def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
+    """A browser session of `name` in `groups` (APIOps by default)."""
+    return LoginSession(
+        provider=AuthProvider(
+            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
+            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
+        ),
+        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
+        identity=UserIdentity(
+            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
+        ),
+        brokerUrl=BROKER,
+    )
+
+
+def _sessao():
+    return _browser_session()
 
 
 def _servico_da_sessao(manager, sessao):
@@ -365,15 +371,14 @@ class _ManagerSemAApi(ManagerFake):
         raise ManagerApiTransportRejectedError(status_code=404, title="Not Found")
 
 
-@pytest.mark.parametrize("perfil", ["developer", "super-admin"])
-def test_api_inexistente_responde_como_a_invisivel(tmp_path, perfil):
+def test_api_inexistente_responde_como_a_invisivel(tmp_path):
     invisivel = ManagerFake(api=dict(API, visibility=GRUPO_ALHEIO))
     with pytest.raises(ApiInaccessibleError) as expected:
         _servico_da_sessao(invisivel, _sessao()).validate(_repo(tmp_path), confirm=SIM)
 
     manager = _ManagerSemAApi()
     with pytest.raises(ApiInaccessibleError) as capturado:
-        _servico_da_sessao(manager, _sessao(perfil)).validate(_repo(tmp_path), confirm=SIM)
+        _servico_da_sessao(manager, _sessao()).validate(_repo(tmp_path), confirm=SIM)
 
     assert capturado.value.message == expected.value.message
     assert manager.chamadas == ["get_api_by_id"]
@@ -399,16 +404,6 @@ def test_api_me_compartilhada_com_o_dev_segue_a_cascata(tmp_path):
     manager = ManagerFake(api=dict(API, visibility=compartilhada))
 
     _servico_da_sessao(manager, _sessao()).validate(_repo(tmp_path), confirm=SIM)
-
-    assert "update_revision" in manager.chamadas
-
-
-def test_super_admin_valida_api_de_qualquer_grupo(tmp_path):
-    manager = ManagerFake(api=dict(API, visibility=GRUPO_ALHEIO))
-
-    _servico_da_sessao(manager, _sessao("super-admin")).validate(
-        _repo(tmp_path), confirm=SIM
-    )
 
     assert "update_revision" in manager.chamadas
 

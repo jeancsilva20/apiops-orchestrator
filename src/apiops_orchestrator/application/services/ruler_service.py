@@ -29,8 +29,7 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     TemplateNotConfiguredError,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
-    classify_manager_failure,
-    manager_failure_message,
+    manager_failure_text,
 )
 from apiops_orchestrator.config.settings import Settings
 from apiops_orchestrator.domain.ports.manager_api_port import (
@@ -179,7 +178,7 @@ class RulerService:
             raise RulerUnreachableError(
                 template_id,
                 getattr(exc, "status_code", None),
-                manager_failure_message(classify_manager_failure(exc)),
+                manager_failure_text(exc),
             ) from exc
 
     # --- existência dos Custom referenciados (W-2) --------------------------

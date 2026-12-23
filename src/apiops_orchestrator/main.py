@@ -28,12 +28,8 @@ from apiops_orchestrator.adapters.outbound.oidc.browser_authorization_adapter im
 from apiops_orchestrator.adapters.outbound.http.orchestrator_auth_api.orchestrator_auth_adapter import (
     OrchestratorAuthAdapter,
 )
-from apiops_orchestrator.application.exceptions.deploy_exceptions import NO_DEPLOYMENT
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     INTERNAL_ERROR_MESSAGE,
-)
-from apiops_orchestrator.application.services.admin_token_provider import (
-    AdminTokenProvider,
 )
 from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
 from apiops_orchestrator.application.services.api_listing_service import (
@@ -52,9 +48,6 @@ from apiops_orchestrator.application.services.sync_service import SyncService
 from apiops_orchestrator.adapters.outbound.filesystem.repo_writer_adapter import (
     RepoWriterAdapter,
 )
-from apiops_orchestrator.application.services.session_access_guard import (
-    require_access,
-)
 from apiops_orchestrator.application.services.validate_service import (
     ValidateService,
 )
@@ -62,8 +55,11 @@ from apiops_orchestrator.application.services.completeness_service import (
     CompletenessService,
 )
 from apiops_orchestrator.application.services.login_service import LoginService
+from apiops_orchestrator.application.services.platform_access_resolver import (
+    PlatformAccessResolver,
+)
 from apiops_orchestrator.config.settings import PACKAGE_ROOT, Settings
-from apiops_orchestrator.domain.services.session_access import Access
+from apiops_orchestrator.domain.models.platform_access_model import PlatformAccess
 from apiops_orchestrator.infrastructure.secure_storage.session_store import SessionStore
 
 
@@ -143,6 +139,16 @@ def _discard_authorization_url(url: str) -> None:
     """Default of the browser adapter when the entry point does not show the URL."""
 
 
+def _build_auth_adapter(settings: Settings) -> OrchestratorAuthAdapter:
+    return OrchestratorAuthAdapter(
+        auth_host=settings.AUTH_HOST,
+        login_path=settings.AUTH_LOGIN_PATH,
+        providers_path=settings.AUTH_PROVIDERS_PATH,
+        consumer_client_id=settings.GATEWAY_CLIENT_ID,
+        max_retries=3,
+    )
+
+
 def build_login_service_factory():
     """Factory of `LoginService`: Auth API, browser and broker adapters plus the session store.
 
@@ -153,13 +159,7 @@ def build_login_service_factory():
     def factory(on_authorization_url: Optional[Callable[[str], None]] = None) -> LoginService:
         settings = _load_settings()
         return LoginService(
-            auth=OrchestratorAuthAdapter(
-                auth_host=settings.AUTH_HOST,
-                login_path=settings.AUTH_LOGIN_PATH,
-                providers_path=settings.AUTH_PROVIDERS_PATH,
-                consumer_client_id=settings.GATEWAY_CLIENT_ID,
-                max_retries=3,
-            ),
+            auth=_build_auth_adapter(settings),
             identity=UserIdentityAdapter(consumer_client_id=settings.GATEWAY_CLIENT_ID, max_retries=3),
             session_store=_build_session_store(settings),
             browser=BrowserAuthorizationAdapter(
@@ -172,33 +172,41 @@ def build_login_service_factory():
     return factory
 
 
-def _build_admin_token(settings: Settings) -> str:
-    """Montagem concreta (composition root): adapter + store + provider.
-
-    Aqui É o lugar da instância concreta — a application recebe apenas ports.
-    """
-    provider = AdminTokenProvider(
-        auth_adapter=OrchestratorAuthAdapter(settings=settings, max_retries=3),
-        settings=settings,
-        session_store=_build_session_store(settings),
+def _build_platform_access(settings: Settings) -> PlatformAccess:
+    """Broker, token and channel of the session, renewed first when needed (composition root)."""
+    resolver = PlatformAccessResolver(
+        _build_session_store(settings),
+        _build_auth_adapter(settings),
+        settings.GATEWAY_CLIENT_ID,
     )
-    return provider.obtain()
+    return resolver.resolve()
+
+
+def _manager_adapter(access: PlatformAccess) -> ManagerApiAdapter:
+    return ManagerApiAdapter(
+        host=access.baseUrl,
+        token=access.accessToken,
+        base_path="/api-manager/api/v3/",
+        max_retries=3,
+        consumer_client_id=access.consumerClientId,
+    )
+
+
+def _governance_adapter(access: PlatformAccess) -> GovernanceApiAdapter:
+    return GovernanceApiAdapter(
+        host=access.baseUrl,
+        token=access.accessToken,
+        max_retries=3,
+        consumer_client_id=access.consumerClientId,
+    )
 
 
 def _build_platform_adapters(
     settings: Settings,
 ) -> tuple[ManagerApiAdapter, GovernanceApiAdapter]:
-    """Manager and Adaptive Governance adapters sharing one admin token."""
-    token = _build_admin_token(settings)
-    return (
-        ManagerApiAdapter(
-            token=token,
-            base_path="/api-manager/api/v3/",
-            max_retries=3,
-            settings=settings,
-        ),
-        GovernanceApiAdapter(token=token, max_retries=3, settings=settings),
-    )
+    """Manager and Adaptive Governance adapters on the broker of the session."""
+    access = _build_platform_access(settings)
+    return _manager_adapter(access), _governance_adapter(access)
 
 
 def build_listing_service_factory():
@@ -230,11 +238,8 @@ def build_validate_service_factory():
 
     def factory() -> ValidateService:
         settings = _load_settings()
-        session = _build_session_store(settings).load()
-        require_access(
-            session, Access.WRITE, command="validate", outcome="Nada foi publicado."
-        )
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
+        session = _build_session_store(settings).load()
         return ValidateService(
             manager_api=manager_adapter,
             governance_api=governance_adapter,
@@ -252,12 +257,6 @@ def build_publish_service_factory():
     def factory() -> PublishService:
         settings = _load_settings()
         exigir_esteira_no_publish(settings)
-        require_access(
-            _build_session_store(settings).load(),
-            Access.PIPELINE,
-            command="publish",
-            outcome="Nada foi publicado.",
-        )
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
         return PublishService(
             manager_api=manager_adapter,
@@ -275,12 +274,6 @@ def build_deploy_service_factory():
     def factory() -> DeployService:
         settings = _load_settings()
         exigir_esteira_no_deploy(settings)
-        require_access(
-            _build_session_store(settings).load(),
-            Access.PIPELINE,
-            command="deploy",
-            outcome=NO_DEPLOYMENT,
-        )
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
         return DeployService(
             manager_api=manager_adapter,
@@ -297,8 +290,8 @@ def build_sync_service_factory():
 
     def factory() -> SyncService:
         settings = _load_settings()
-        session = _build_session_store(settings).load()
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
+        session = _build_session_store(settings).load()
         return SyncService(
             manager_api=manager_adapter,
             governance_api=governance_adapter,
@@ -315,13 +308,9 @@ def build_manager_api_factory():
 
     def factory():
         settings = _load_settings()
+        access = _build_platform_access(settings)
         return (
-            ManagerApiAdapter(
-                token=_build_admin_token(settings),
-                base_path="/api-manager/api/v3/",
-                max_retries=3,
-                settings=settings,
-            ),
+            _manager_adapter(access),
             settings,
             ApiAccessGuard(_build_session_store(settings).load()),
         )
@@ -334,12 +323,7 @@ def build_ruler_service_factory():
 
     def factory() -> RulerService:
         settings = _load_settings()
-        manager_adapter = ManagerApiAdapter(
-            token=_build_admin_token(settings),
-            base_path="/api-manager/api/v3/",
-            max_retries=3,
-            settings=settings,
-        )
+        manager_adapter = _manager_adapter(_build_platform_access(settings))
         return RulerService(manager_api=manager_adapter, settings=settings)
 
     return factory

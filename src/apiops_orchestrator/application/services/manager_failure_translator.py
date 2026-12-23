@@ -53,10 +53,21 @@ def classify_manager_failure(exc: ManagerApiError) -> ManagerFailureKind:
     return ManagerFailureKind.UNAVAILABLE
 
 
-def manager_failure_message(kind: ManagerFailureKind) -> Optional[str]:
+def manager_failure_message(
+    kind: ManagerFailureKind, description: Optional[str] = None
+) -> Optional[str]:
     """Standard PT-BR text of a family.
 
-    `NOT_FOUND` has no standard text on purpose: what was not found (an API, a
-    revision, a template) is only known by the command, which must word it.
+    A broker `description` replaces the text of a refusal (403 and the other
+    4xx); a 401 keeps the family text, which orients the login. `NOT_FOUND`
+    has no standard text on purpose: what was not found (an API, a revision,
+    a template) is only known by the command, which must word it.
     """
+    if description and kind in (ManagerFailureKind.FORBIDDEN, ManagerFailureKind.INTERNAL):
+        return description
     return _MESSAGES.get(kind)
+
+
+def manager_failure_text(exc: ManagerApiError) -> Optional[str]:
+    """Family text of a port signal, with the broker's `description` when it refused."""
+    return manager_failure_message(classify_manager_failure(exc), getattr(exc, "description", None))

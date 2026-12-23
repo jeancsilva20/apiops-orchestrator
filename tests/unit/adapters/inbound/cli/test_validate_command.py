@@ -14,7 +14,10 @@ from typer.testing import CliRunner
 
 from apiops_orchestrator.adapters.inbound.cli.cli_adapter import app
 from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
 )
@@ -377,12 +380,15 @@ def _diag_draft(tmp_path, visibility, output="json", workflow=None):
         encoding="utf-8",
     )
     (tmp_path / "all.yaml").write_text("destination:\n  url: https://x\n", encoding="utf-8")
-    sessao = LoginSession.model_validate({
-        "accessToken": "x", "tokenType": "Bearer", "expiresIn": 3600,
-        "scope": "validate", "profile": "developer",
-        "userName": "isaac.machado", "userEmail": "isaac.machado@sensedia.com",
-        "userGroups": ["APIOps"],
-    })
+    sessao = LoginSession(
+        provider=AuthProvider(
+            name="entra", type="browser", isDefault=True, brokerUrl="https://gw/broker",
+            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
+        ),
+        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
+        identity=UserIdentity(name="isaac.machado", email="isaac.machado@example.com", groups=["APIOps"]),
+        brokerUrl="https://gw/broker",
+    )
     manager = _ManagerDoDraft(visibility, workflow)
     factory = lambda: (  # noqa: E731
         manager, SimpleNamespace(pipeline_mode=False), ApiAccessGuard(sessao)
