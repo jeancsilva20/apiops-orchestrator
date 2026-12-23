@@ -113,8 +113,8 @@ def test_previous_file_shapes_fail_validation():
         "userEmail": "runner@company.test",
         "userGroups": ["APIOps"],
     }
-    super_admin_file = {**developer_file, "profile": "super-admin", "adminAccessToken": ACCESS}
-    for legacy in (developer_file, super_admin_file):
+    admin_file = {**developer_file, "profile": "super-admin", "adminAccessToken": ACCESS}
+    for legacy in (developer_file, admin_file):
         with pytest.raises(ValidationError):
             LoginSession.model_validate(legacy)
 

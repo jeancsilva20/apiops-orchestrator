@@ -19,8 +19,9 @@ Os endereços ficam em `scripts/clients/<cliente>.sen`:
 |---|---|---|
 | `AUTH_HOST` | Sim | Endereço do gateway que expõe a Orchestrator Auth API |
 | `AUTH_LOGIN_PATH` | Sim | Caminho da rota de login nessa API |
-| `AUTH_VALIDATE_PATH` | Não | Caminho da rota de validação, quando não for o do login seguido de `/validation` |
-| `HOST` | Não | Endereço do Manager, quando não for `https://platform-production.sensedia.com` |
+| `AUTH_PROVIDERS_PATH` | Não | Caminho da rota de provedores, quando não for o do login com `/oauth2/token` trocado por `/providers` |
+| `MANAGER_CLIENT_ID` | Não | `client_id` da App do canal (CLI) no gateway do cliente; vai no header `client_id` e não é segredo |
+| `MANAGER_PROXY_URL` | Não | Reserva: broker https do Manager, usado só quando o login não informa um |
 
 Para um cliente novo, crie o arquivo dele nessa pasta (nome em minúsculas, com letras, números e hífen) e gere os pacotes com esse nome. O arquivo não leva segredo: o build recusa um que defina `SEN_CREDENTIALS`.
 

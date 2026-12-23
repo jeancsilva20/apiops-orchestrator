@@ -653,7 +653,7 @@ def test_api_list_incomplete_config_keeps_educational_message():
     from apiops_orchestrator.adapters.inbound.cli.cli_adapter import CliError
 
     def failing_factory():
-        raise CliError("Configuração incompleta (ausente/inválida): HOST.", exit_code=1)
+        raise CliError("Configuração incompleta (ausente/inválida): AUTH_HOST.", exit_code=1)
 
     result = runner.invoke(
         app, ["sen", "list", "api"], obj={"api_listing_service_factory": failing_factory}

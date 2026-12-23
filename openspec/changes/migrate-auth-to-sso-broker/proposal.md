@@ -16,13 +16,13 @@ O lado do Manager mudou. O contrato rev3 da Auth API (399) e do broker (409), fe
   - qualquer outro `type`: recusado com mensagem clara.
 - **Identidade pelo broker.** `GET <broker>/me` com o token devolve `user_name`, `user_email` e `user_groups`. O broker vem do `broker_url` da resposta do token ou da entrada do provedor (só https e no mesmo host do `AUTH_HOST`); `MANAGER_PROXY_URL` fica como reserva local.
 - **Sessão nova.** Guarda token, validade, identidade, provedor (nome e tipo), broker e refresh token. Sem `profile` e sem `adminAccessToken`. Sessão gravada antes deste change é tratada como ausente.
-- **Comandos pelo broker.** Manager e Adaptive Governance passam a ser chamados em `<broker>` com o token da sessão; `HOST` deixa de ser consultado. Com `GATEWAY_CLIENT_ID`, o header `client_id` vai para a Auth API e para o broker, nunca para o IdP.
+- **Comandos pelo broker.** Manager e Adaptive Governance passam a ser chamados em `<broker>` com o token da sessão; `HOST` deixa de ser consultado. Com `MANAGER_CLIENT_ID`, o header `client_id` vai para a Auth API e para o broker, nunca para o IdP.
 - **Renovação.** Sessão de navegador é renovada pela Auth API (`grant_type=refresh_token`) antes de vencer, no início de cada comando. Sessão da App não tem renovação: ao vencer, o comando pede `sen login`.
 - **Autorização no gateway.** Sai o guard local (time APIOps, scope `write`, "só super-admin publica"). O `require_pipeline` (`EXECUTION_MODE`) continua: ele escolhe a régua e desliga a confirmação, não autoriza ninguém. Recusas da Auth API e do broker chegam como `{error, description}`; o `sen` mostra a `description`. A visibilidade local de API (`api-visibility`) também sai, pelo change dependente `delegate-api-visibility-to-broker`, aplicado na fase 2 (D8 e P3 do design).
 - **Login malsucedido** apaga a sessão anterior (pendência de 13/11).
 - **`sen login` e `sen whoami`** mostram o provedor e o broker. Os documentos `apiops.sen-login/v1` e `apiops.sen-whoami/v1` perdem `profile`, ganham `provider` e `broker` e passam a ser montados no domínio, como os dos outros comandos.
 - **Configuração nos serviços novos** chega por valores no construtor; `Settings` fica no composition root.
-- **Configuração.** Entram `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`, todas opcionais. Sai `AUTH_VALIDATE_PATH`. `SEN_CREDENTIALS` passa a ser exigida só no fluxo `gateway_app`.
+- **Configuração.** Entram `AUTH_PROVIDERS_PATH`, `MANAGER_CLIENT_ID` e `MANAGER_PROXY_URL`, todas opcionais. Sai `AUTH_VALIDATE_PATH`. `SEN_CREDENTIALS` passa a ser exigida só no fluxo `gateway_app`.
 - **BREAKING:** saem o login por credencial com `extra_info`, o perfil `super-admin`, a rota `/validation` e o guard local. Ambiente cuja Auth API não publica `/providers` (hoje o ECAD) não faz login nesta versão; ele continua com a versão já instalada até a Auth API dele acompanhar o contrato.
 
 ## Capabilities
@@ -71,5 +71,5 @@ ADR novo (`0008-autenticacao-por-provedor-e-broker.md`) supersedendo os ADRs 000
 ### Fora do `sen` (lado do Manager, pré-requisitos do teste na MAG)
 
 - `apiops_broker_operations` precisa de `GET /api-manager/api/v3/custom-interceptors` (lista, usada pelo `sen sync`) e `GET /api-governance/api/v3/workflows/{id}/stages` (gates de governança).
-- Uma App do gateway para o canal CLI (valor de `GATEWAY_CLIENT_ID`) e, para a esteira, a App cujo Basic vai em `SEN_CREDENTIALS`.
+- Uma App do gateway para o canal CLI (valor de `MANAGER_CLIENT_ID`) e, para a esteira, a App cujo Basic vai em `SEN_CREDENTIALS`.
 - Rota `/app` da 409 com o token da App entregue como Bearer (decisão pendente entre o 277/278 da PoC e a `/app` reescrita).

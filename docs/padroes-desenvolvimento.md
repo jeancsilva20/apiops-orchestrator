@@ -95,9 +95,10 @@ Padrão dominante do projeto — tratado como contrato (ADRs 0004/0006, testes d
 
 | Prefixo | Domínio | Exemplos |
 |---|---|---|
-| *(nenhum)* | Configuração base da plataforma | `HOST`, `REQUEST_TIMEOUT`, `KIND_VERSION` |
+| *(nenhum)* | Modo de execução e alvos da esteira | `EXECUTION_MODE`, `TEMPLATE_API_ID`, `TARGET_REVISION_NUMBER`, `TARGET_ENVIRONMENT_ID` |
 | `OAUTH_` | Credenciais OAuth legadas (transicionais — ver ADR 0004) | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` |
-| `AUTH_` | API de autenticação da CLI | `AUTH_HOST`, `AUTH_LOGIN_PATH`, (planejada: `AUTH_VALIDATE_ACTION_PATH` — ADR 0003) |
+| `AUTH_` | API de autenticação da CLI | `AUTH_HOST`, `AUTH_LOGIN_PATH`, `AUTH_PROVIDERS_PATH` |
+| `MANAGER_` | Manager do cliente: App do canal (CLI, esteira), que não é segredo, e broker de reserva quando o login não informa um | `MANAGER_CLIENT_ID`, `MANAGER_PROXY_URL` |
 | `SEN_` | Credencial canônica da CLI (blob `Base64(client_id:secret)`) | `SEN_CREDENTIALS` |
 | `API_TAGS_<DESCRICAO>` | Colete dinâmico de tags: formato `AttributeName:tag1,tag2` | `API_TAGS_CUSTOMER=Customer:internal,external` |
 | `LOG_` | Observabilidade | `LOG_LEVEL` (`INFO` default), `LOG_FORMAT` (`SIMPLE|FILE|BOTH`) |

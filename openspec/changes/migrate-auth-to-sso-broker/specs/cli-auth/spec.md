@@ -171,11 +171,11 @@ Antes de cada comando que usa a plataforma, o `sen` SHALL renovar pela Auth API 
 
 ### Requirement: Identificação do canal no gateway
 
-Quando `GATEWAY_CLIENT_ID` estiver definido, o `sen` SHALL enviar o header `client_id` com esse valor em toda chamada à Auth API e ao broker (identidade, Manager e Governance). O header MUST NOT ser enviado ao provedor de identidade. O valor SHALL chegar aos adapters pelo construtor, nunca por leitura direta de configuração dentro deles. Sem a variável, o header não vai.
+Quando `MANAGER_CLIENT_ID` estiver definido, o `sen` SHALL enviar o header `client_id` com esse valor em toda chamada à Auth API e ao broker (identidade, Manager e Governance). O header MUST NOT ser enviado ao provedor de identidade. O valor SHALL chegar aos adapters pelo construtor, nunca por leitura direta de configuração dentro deles. Sem a variável, o header não vai.
 
 #### Scenario: Canal configurado
 
-- **WHEN** `GATEWAY_CLIENT_ID` tem valor e o `sen` chama a Auth API ou o broker
+- **WHEN** `MANAGER_CLIENT_ID` tem valor e o `sen` chama a Auth API ou o broker
 - **THEN** a requisição leva `client_id: <valor>` ao lado do `Authorization`
 
 #### Scenario: IdP sem o header
@@ -185,7 +185,7 @@ Quando `GATEWAY_CLIENT_ID` estiver definido, o `sen` SHALL enviar o header `clie
 
 #### Scenario: Canal não configurado
 
-- **WHEN** `GATEWAY_CLIENT_ID` está ausente
+- **WHEN** `MANAGER_CLIENT_ID` está ausente
 - **THEN** nenhuma requisição leva o header `client_id`
 
 ### Requirement: Autorização decidida pelo gateway
@@ -394,7 +394,7 @@ O `sen login` SHALL seguir os padrões atuais da aplicação: tratamento de requ
 
 ### Requirement: Arquivo `.sen` como configuração da CLI
 
-A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localizado no **diretório do pacote** (`PACKAGE_ROOT`), como arquivo de configuração do executável. O bloco de autenticação SHALL ser composto por `AUTH_HOST` e `AUTH_LOGIN_PATH` (obrigatórias, sem default ou fallback em código) e pelas opcionais `SEN_CREDENTIALS` (exigida só no fluxo `gateway_app`), `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`. Chaves desconhecidas SHALL ser ignoradas. A precedência SHALL ser: **variáveis de processo > `.sen` > `.env` da raiz do projeto**. A aplicação SHALL fornecer gabarito versionado `.sen.example` com comentários de uso e nenhum valor real; o `.sen` em si SHALL estar excluído do versionamento.
+A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localizado no **diretório do pacote** (`PACKAGE_ROOT`), como arquivo de configuração do executável. O bloco de autenticação SHALL ser composto por `AUTH_HOST` e `AUTH_LOGIN_PATH` (obrigatórias, sem default ou fallback em código) e pelas opcionais `SEN_CREDENTIALS` (exigida só no fluxo `gateway_app`), `AUTH_PROVIDERS_PATH`, `MANAGER_CLIENT_ID` e `MANAGER_PROXY_URL`. Chaves desconhecidas SHALL ser ignoradas. A precedência SHALL ser: **variáveis de processo > `.sen` > `.env` da raiz do projeto**. A aplicação SHALL fornecer gabarito versionado `.sen.example` com comentários de uso e nenhum valor real; o `.sen` em si SHALL estar excluído do versionamento.
 
 #### Scenario: Carga apenas com `.sen`
 
@@ -403,7 +403,7 @@ A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localiza
 
 #### Scenario: Dev com SSO
 
-- **WHEN** o `.sen` declara só `AUTH_HOST`, `AUTH_LOGIN_PATH` e `GATEWAY_CLIENT_ID`
+- **WHEN** o `.sen` declara só `AUTH_HOST`, `AUTH_LOGIN_PATH` e `MANAGER_CLIENT_ID`
 - **THEN** `sen login` conclui pelo provedor padrão `browser`, sem exigir `SEN_CREDENTIALS`
 
 #### Scenario: Esteira com App

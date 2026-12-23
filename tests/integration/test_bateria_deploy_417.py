@@ -1,7 +1,7 @@
 """Bateria de aceitação do `sen deploy` contra a API 417 (ESCREVE no ambiente 7).
 
-**Não roda por padrão.** Exige `APIOPS_BATERIA_417=1` e sessão válida de
-superadmin (`sen login --service`).
+**Não roda por padrão.** Exige `APIOPS_BATERIA_417=1` e uma sessão aberta por
+`sen login` cujo acesso no broker permita o deploy no ambiente 7.
 
 Só refaz o deploy da revisão que já está no ar no ambiente, então o conteúdo
 servido não muda. O estado final é conferido contra o inicial.

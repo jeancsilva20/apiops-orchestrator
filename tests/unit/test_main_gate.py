@@ -32,7 +32,7 @@ def _stub_settings(project_root: Path):
     object.__setattr__(settings, "AUTH_LOGIN_PATH", "/cli-2/orq-auth/v1/oauth2/token")
     object.__setattr__(settings, "SEN_CREDENTIALS", None)
     object.__setattr__(settings, "AUTH_PROVIDERS_PATH", None)
-    object.__setattr__(settings, "GATEWAY_CLIENT_ID", "cli-channel")
+    object.__setattr__(settings, "MANAGER_CLIENT_ID", "cli-channel")
     object.__setattr__(settings, "MANAGER_PROXY_URL", None)
     return settings
 
@@ -249,8 +249,8 @@ def test_frozen_binary_is_console_script_even_when_renamed(recording_app, monkey
 
 def test_load_settings_translates_missing_config_into_educational_cli_error(monkeypatch):
     line_errors = [
-        {"type": "missing", "loc": ("HOST",), "input": {}},
         {"type": "missing", "loc": ("AUTH_HOST",), "input": {}},
+        {"type": "missing", "loc": ("AUTH_LOGIN_PATH",), "input": {}},
     ]
     monkeypatch.setattr(
         main_mod,
@@ -266,7 +266,7 @@ def test_load_settings_translates_missing_config_into_educational_cli_error(monk
         main_mod._load_settings()
 
     message = excinfo.value.message
-    assert "HOST" in message and "AUTH_HOST" in message
+    assert "AUTH_HOST" in message and "AUTH_LOGIN_PATH" in message
     assert "--help" in message
     assert excinfo.value.exit_code == 1
 
@@ -324,7 +324,7 @@ def _clean_env() -> dict:
     }
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
-    for var in ("AUTH_HOST", "AUTH_LOGIN_PATH", "SEN_CREDENTIALS", "HOST"):
+    for var in ("AUTH_HOST", "AUTH_LOGIN_PATH", "SEN_CREDENTIALS"):
         env.pop(var, None)
     return env
 

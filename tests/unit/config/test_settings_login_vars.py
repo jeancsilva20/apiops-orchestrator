@@ -14,7 +14,7 @@ REQUIRED_VARS = [
 OPTIONAL_VARS = [
     "SEN_CREDENTIALS",
     "AUTH_PROVIDERS_PATH",
-    "GATEWAY_CLIENT_ID",
+    "MANAGER_CLIENT_ID",
     "MANAGER_PROXY_URL",
 ]
 
@@ -29,7 +29,6 @@ def _isolate_settings_sources(monkeypatch):
 
 
 def _seed_required(monkeypatch):
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     monkeypatch.setenv("AUTH_HOST", "https://auth.example.com")
     monkeypatch.setenv("AUTH_LOGIN_PATH", "/cli-2/orq-auth/v1/oauth2/token")
     monkeypatch.delenv("SEN_CREDENTIALS", raising=False)
@@ -64,17 +63,10 @@ def test_every_required_setting_is_enforced(monkeypatch):
         assert raised, f"Expected error when {missing_var} is missing"
 
 
-def test_host_ausente_assume_o_manager_de_producao(monkeypatch):
-    _seed_required(monkeypatch)
-    monkeypatch.delenv("HOST", raising=False)
-
-    assert Settings().HOST == "https://platform-production.sensedia.com"
-
-
-def test_host_definido_sobrescreve_o_default(monkeypatch):
+def test_host_is_gone(monkeypatch):
     _seed_required(monkeypatch)
 
-    assert Settings().HOST == "https://plat.example.com"
+    assert not hasattr(Settings(), "HOST")
 
 
 def test_sen_credentials_is_optional_at_settings_level(monkeypatch):
@@ -142,7 +134,6 @@ def test_app_root_no_binario_e_a_pasta_do_executavel(tmp_path, monkeypatch):
 
 def test_sen_file_alone_provides_auth_block(tmp_path, monkeypatch):
     _clean_auth_block(monkeypatch)
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     sen_file = _write_file(
         tmp_path / ".sen",
         {
@@ -162,7 +153,6 @@ def test_sen_file_alone_provides_auth_block(tmp_path, monkeypatch):
 
 def test_env_file_alone_still_supports_auth_block(tmp_path, monkeypatch):
     _clean_auth_block(monkeypatch)
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     env_file = _write_file(
         tmp_path / ".env",
         {
@@ -182,7 +172,6 @@ def test_env_file_alone_still_supports_auth_block(tmp_path, monkeypatch):
 
 def test_sen_file_takes_precedence_over_env_file(tmp_path, monkeypatch):
     _clean_auth_block(monkeypatch)
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     env_file = _write_file(
         tmp_path / ".env",
         {
@@ -210,7 +199,6 @@ def test_sen_file_takes_precedence_over_env_file(tmp_path, monkeypatch):
 
 def test_process_environment_beats_both_files(tmp_path, monkeypatch):
     _clean_auth_block(monkeypatch)
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     monkeypatch.setenv("AUTH_HOST", "https://process.example.com")
     env_file = _write_file(
         tmp_path / ".env",
@@ -238,7 +226,6 @@ def test_process_environment_beats_both_files(tmp_path, monkeypatch):
 
 def test_unknown_keys_in_sen_file_are_ignored(tmp_path, monkeypatch):
     _clean_auth_block(monkeypatch)
-    monkeypatch.setenv("HOST", "https://plat.example.com")
     monkeypatch.setenv("AUTH_HOST", "https://auth.example.com")
     monkeypatch.setenv("AUTH_LOGIN_PATH", "/cli-2/orq-auth/v1/oauth2/token")
     sen_file = _write_file(tmp_path / ".sen", {"TOTALLY_UNKNOWN_KEY": "noise"})
@@ -291,7 +278,7 @@ def test_target_environment_id_nao_numerico_falha_na_carga(monkeypatch):
         Settings()
 
 
-@pytest.mark.parametrize("name", ["AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "GATEWAY_CLIENT_ID", "MANAGER_PROXY_URL"])
+@pytest.mark.parametrize("name", ["AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "MANAGER_CLIENT_ID", "MANAGER_PROXY_URL"])
 def test_blank_optional_login_settings_read_as_absent(monkeypatch, name):
     _seed_required(monkeypatch)
     monkeypatch.setenv(name, "   ")
@@ -302,13 +289,13 @@ def test_blank_optional_login_settings_read_as_absent(monkeypatch, name):
 def test_optional_login_settings_are_stripped(monkeypatch):
     _seed_required(monkeypatch)
     monkeypatch.setenv("AUTH_PROVIDERS_PATH", " /cli-2/orq-auth/v1/providers ")
-    monkeypatch.setenv("GATEWAY_CLIENT_ID", " cli-channel ")
+    monkeypatch.setenv("MANAGER_CLIENT_ID", " cli-channel ")
     monkeypatch.setenv("MANAGER_PROXY_URL", " https://gw.example.com/broker ")
 
     settings = Settings()
 
     assert settings.AUTH_PROVIDERS_PATH == "/cli-2/orq-auth/v1/providers"
-    assert settings.GATEWAY_CLIENT_ID == "cli-channel"
+    assert settings.MANAGER_CLIENT_ID == "cli-channel"
     assert settings.MANAGER_PROXY_URL == "https://gw.example.com/broker"
 
 

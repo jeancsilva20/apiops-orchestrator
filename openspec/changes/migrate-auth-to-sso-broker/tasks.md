@@ -2,7 +2,7 @@
 
 - [x] 0.1 Decidir P1 (`profile` nos documentos): sai dos documentos, `whoami` fica no `v1` (18/12)
 - [x] 0.4 Decidir P3: opção A, quem filtra é o broker, via change dependente `delegate-api-visibility-to-broker` (18/12)
-- [ ] 0.2 Confirmar na MAG: App do canal CLI (`GATEWAY_CLIENT_ID`), provedor `browser` do Entra com `http://127.0.0.1` como redirect, e revisão da 399 com `GET /providers` e `POST /oauth2/token` rev3 no ar em DEV
+- [ ] 0.2 Confirmar na MAG: App do canal CLI (`MANAGER_CLIENT_ID`), provedor `browser` do Entra com `http://127.0.0.1` como redirect, e revisão da 399 com `GET /providers` e `POST /oauth2/token` rev3 no ar em DEV
 - [ ] 0.3 Pedir a inclusão de `GET /api-manager/api/v3/custom-interceptors` e `GET /api-governance/api/v3/workflows/{id}/stages` na `apiops_broker_operations`
 
 ## 1. Fase 1 — Login SSO (`browser`)
@@ -15,7 +15,7 @@
 - [x] 1.6 `UserIdentityPort` e `adapters/outbound/http/manager_broker/user_identity_adapter.py` (`GET <broker>/me`, Bearer, header `client_id`)
 - [x] 1.7 `LoginSession` composta (`provider`, `token`, `identity`, `brokerUrl`; D5) e `SessionStore` aceitando só o formato novo; `SessionStorePort.clear()` e `load(include_expired)`
 - [x] 1.8 `LoginService.login(provider_name)`: valores pelo construtor (D15), resolução do nome (D1), tabela por tipo (D2), resolução do broker (D4), `/me`, sessão, `clear()` em falha (D12); tipo desconhecido e `client_credentials` recusados com mensagem
-- [x] 1.9 `Settings`: `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID`, `MANAGER_PROXY_URL` (sem `SEN_PROVIDER`, descartada em 22/12) (strip de aspas como as demais); `.sen.example` e `test_settings_login_vars.py`
+- [x] 1.9 `Settings`: `AUTH_PROVIDERS_PATH`, `MANAGER_CLIENT_ID`, `MANAGER_PROXY_URL` (sem `SEN_PROVIDER`, descartada em 22/12) (strip de aspas como as demais); `.sen.example` e `test_settings_login_vars.py`
 - [x] 1.10 `application/models/session_view.py` (`login_document`, `whoami_document`: `provider`, `broker`, sem `profile`, schemas `v1`); CLI: `sen login --provider/-p`, painéis, URL de login no stderr, `sen whoami` com provedor e broker; a CLI só exibe os documentos (22/12: `--provider`, URL no stderr e a pergunta "Usar o provedor padrão?" quando o nomeado não é oferecido, só em texto interativo)
 - [x] 1.11 Composition root: `build_login_service_factory` com os três adapters e o callback da URL
 - [x] 1.12 Testes: escolha do provedor (padrão, nome, vazio, repetido, tipo desconhecido), URL de autorização e retorno (puro), `id_token` (iss, aud, azp, nonce, JSON fora do padrão, `exp` ignorado), adapter do navegador com servidor real em porta efêmera e IdP falso (`state` divergente, `error`, `issuer` divergente, tempo esgotado), `/me` (200, 401, 403, 5xx, fora do contrato), resolução e validação do broker (https, mesmo host, `MANAGER_PROXY_URL`), sessão apagada em falha, nenhum segredo em saída ou log, login e whoami nos três formatos
@@ -23,7 +23,7 @@
 
 ## 2. Fase 2 — Comandos pelo broker
 
-- [x] 2.1 `PlatformAccess` e `PlatformAccessResolver.resolve()` (sessão nova, broker da sessão, `GATEWAY_CLIENT_ID`; sem sessão → `SessionMissingError`, categoria `AuthenticationRejectedError`)
+- [x] 2.1 `PlatformAccess` e `PlatformAccessResolver.resolve()` (sessão nova, broker da sessão, `MANAGER_CLIENT_ID`; sem sessão → `SessionMissingError`, categoria `AuthenticationRejectedError`)
 - [x] 2.2 `bearer_headers(token, consumer_client_id)`; `ManagerApiAdapter` e `GovernanceApiAdapter` montados com `host=access.baseUrl` e o `client_id`; `_build_platform_adapters` sem `HOST`
 - [x] 2.3 `platform_request`: envelope `{error, description}` em `ManagerApiTransportRejectedError.description`, mostrada por `manager_failure_text` nas recusas; `401` do broker → "Sessão inválida ou ausente." + dica da CLI (D17)
 - [x] 2.4 Remover `AdminTokenProvider`, `session_access.py`, `session_access_guard.py`, `AccessDeniedError`, `require_access` das factories; `ApiAccessGuard` e `ApiListingService` sem `is_super_admin`
@@ -46,10 +46,10 @@
 
 ## 5. Fase 5 — Saída do login antigo
 
-- [ ] 5.1 Remover `validate_access_token`, `AUTH_VALIDATE_PATH`, `build_validate_url`, `extra_info`, `PROFILE_*`, `LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS`, `adminAccessToken` e todo caminho de super-admin (CLI, store, testes; o modelo já saiu na 1.7)
-- [ ] 5.2 Remover `HOST` do `Settings`, do `.env.example` e da documentação (P2, decidido em 18/12)
-- [ ] 5.3 `scripts/clients/*.sen` com as chaves novas e sem `AUTH_VALIDATE_PATH`; `.env.example` só com o que ainda vale
-- [ ] 5.4 Testes: suíte sem referência a `super-admin`, `extra_info`, `/validation`; sessão antiga tratada como ausente
+- [x] 5.1 Remover `validate_access_token`, `AUTH_VALIDATE_PATH`, `build_validate_url`, `extra_info`, `PROFILE_*`, `LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS`, `adminAccessToken` e todo caminho de super-admin (CLI, store, testes; o modelo já saiu na 1.7)
+- [x] 5.2 Remover `HOST` do `Settings`, do `.env.example` e da documentação (P2, decidido em 18/12)
+- [x] 5.3 `scripts/clients/*.sen` com as chaves novas e sem `AUTH_VALIDATE_PATH`; `.env.example` só com o que ainda vale
+- [x] 5.4 Testes: suíte sem referência a `super-admin`, `extra_info`, `/validation`; sessão antiga tratada como ausente
 - [ ] 5.5 Teste na MAG: bateria dos comandos (`list`, `completeness`, `validate`, `publish`, `deploy`, `sync --check`) com sessão de navegador e com sessão da App
 
 ## 6. Docs e validação

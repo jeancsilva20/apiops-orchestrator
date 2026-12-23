@@ -35,9 +35,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Manager de produção: default para o executável do dev, que não recebe `.env`.
-    HOST: str = "https://platform-production.sensedia.com"
-
     # Auth API (sen login): host e rota de token obrigatórios, sem fallback.
     AUTH_HOST: str
     AUTH_LOGIN_PATH: str
@@ -49,12 +46,12 @@ class Settings(BaseSettings):
 
     # `client_id` da App do canal (CLI, esteira), enviado no header `client_id`
     # à Auth API e ao broker. Não é segredo.
-    GATEWAY_CLIENT_ID: str | None = None
+    MANAGER_CLIENT_ID: str | None = None
     # Reserva: broker usado quando nem o token nem o provedor informam um.
     MANAGER_PROXY_URL: str | None = None
 
     @field_validator(
-        "AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "GATEWAY_CLIENT_ID", "MANAGER_PROXY_URL", mode="before"
+        "AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "MANAGER_CLIENT_ID", "MANAGER_PROXY_URL", mode="before"
     )
     @classmethod
     def _blank_is_absent(cls, value: Any) -> Any:

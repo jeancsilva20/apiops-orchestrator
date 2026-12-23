@@ -19,7 +19,7 @@ AUTH_PROVIDERS_PATH=""
 
 # `client_id` da App do canal (CLI ou esteira) no gateway, enviado no header
 # `client_id` à Auth API e ao broker do Manager. Não é segredo.
-GATEWAY_CLIENT_ID=""
+MANAGER_CLIENT_ID=""
 
 # Credencial da App do gateway: APENAS o blob Base64(client_id:secret), sem prefixo "Basic".
 # Só é usada com um provedor do tipo `gateway_app` (esteira, `sen login --provider <app>`);

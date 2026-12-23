@@ -143,7 +143,7 @@ def _build_auth_adapter(settings: Settings) -> OrchestratorAuthAdapter:
         auth_host=settings.AUTH_HOST,
         login_path=settings.AUTH_LOGIN_PATH,
         providers_path=settings.AUTH_PROVIDERS_PATH,
-        consumer_client_id=settings.GATEWAY_CLIENT_ID,
+        consumer_client_id=settings.MANAGER_CLIENT_ID,
         max_retries=3,
     )
 
@@ -159,7 +159,7 @@ def build_login_service_factory():
         settings = _load_settings()
         return LoginService(
             auth=_build_auth_adapter(settings),
-            identity=UserIdentityAdapter(consumer_client_id=settings.GATEWAY_CLIENT_ID, max_retries=3),
+            identity=UserIdentityAdapter(consumer_client_id=settings.MANAGER_CLIENT_ID, max_retries=3),
             session_store=_build_session_store(settings),
             browser=BrowserAuthorizationAdapter(
                 on_authorization_url=on_authorization_url or _discard_authorization_url
@@ -177,7 +177,7 @@ def _build_platform_access(settings: Settings) -> PlatformAccess:
     resolver = PlatformAccessResolver(
         _build_session_store(settings),
         _build_auth_adapter(settings),
-        settings.GATEWAY_CLIENT_ID,
+        settings.MANAGER_CLIENT_ID,
     )
     return resolver.resolve()
 

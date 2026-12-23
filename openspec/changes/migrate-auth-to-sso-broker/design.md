@@ -99,7 +99,7 @@ O `/me` é chamado no login, não a cada comando: a sessão é o retrato do logi
 PlatformAccessResolver(session_store, auth_port, consumer_client_id).resolve() -> PlatformAccess(base_url, access_token, consumer_client_id)
 ```
 
-Substitui o `AdminTokenProvider`. Carrega a sessão (renovando antes, D7), e devolve o broker da sessão, o token do usuário e o `consumer_client_id` recebido no construtor (o composition root passa `settings.GATEWAY_CLIENT_ID`). Sem sessão válida levanta `SessionMissingError` (categoria `AuthenticationRejectedError`, texto "Sessão inválida ou ausente."; a dica do `sen login` é da CLI, D17). O composition root monta `ManagerApiAdapter` e `GovernanceApiAdapter` com `host=access.baseUrl`; `HOST` não entra na composição (ver P2).
+Substitui o `AdminTokenProvider`. Carrega a sessão (renovando antes, D7), e devolve o broker da sessão, o token do usuário e o `consumer_client_id` recebido no construtor (o composition root passa `settings.MANAGER_CLIENT_ID`). Sem sessão válida levanta `SessionMissingError` (categoria `AuthenticationRejectedError`, texto "Sessão inválida ou ausente."; a dica do `sen login` é da CLI, D17). O composition root monta `ManagerApiAdapter` e `GovernanceApiAdapter` com `host=access.baseUrl`; `HOST` não entra na composição (ver P2).
 
 **Alternativa descartada:** `settings.model_copy(update={"HOST": broker})`, como a `feat/oidc-login`. Esconde a troca de destino dentro de um objeto de configuração e deixa a application sabendo de `Settings`.
 
@@ -118,7 +118,7 @@ Recusas do broker: `401` → a família "sessão inválida ou expirada" do tradu
 
 ### D9 — `client_id` do canal só para o gateway
 
-`GATEWAY_CLIENT_ID` é o `client_id` da App do canal (CLI, esteira), não é segredo. Vai no header `client_id` em toda chamada à Auth API e ao broker (identidade e Manager/AG). Não vai para o IdP: o adapter do navegador não recebe o valor. O helper `bearer_headers(token, consumer_client_id=None)` de `platform_request` ganha o header; os adapters recebem o valor pelo construtor (`PlatformAccess.consumer_client_id`), nunca leem `Settings` para isso.
+`MANAGER_CLIENT_ID` é o `client_id` da App do canal (CLI, esteira), não é segredo. Vai no header `client_id` em toda chamada à Auth API e ao broker (identidade e Manager/AG). Não vai para o IdP: o adapter do navegador não recebe o valor. O helper `bearer_headers(token, consumer_client_id=None)` de `platform_request` ganha o header; os adapters recebem o valor pelo construtor (`PlatformAccess.consumer_client_id`), nunca leem `Settings` para isso.
 
 ### D10 — Login no navegador: lógica pura no domínio, I/O no adapter
 
@@ -148,7 +148,7 @@ Os dois documentos passam a ser montados na aplicação (`application/models/ses
 
 ### D14 — Nomes de configuração iguais aos da `feat/oidc-login`
 
-`AUTH_PROVIDERS_PATH`, `MANAGER_PROXY_URL` e `GATEWAY_CLIENT_ID`: o README daquela branch já circulou com a MAG e os nomes seguem §4.1 dos padrões (`AUTH_` para a API de auth, `SEN_` para a credencial). `SEN_PROVIDER` daquela branch não entra (22/12): o provedor é sempre o padrão do `/providers` ou o `--provider` da linha de comando. Sem `AUTH_PROVIDERS_PATH`, o path do `/providers` é o `AUTH_LOGIN_PATH` sem o sufixo `/oauth2/token` mais `/providers`; se o `AUTH_LOGIN_PATH` não terminar em `/oauth2/token`, o override é obrigatório e a ausência é erro antes da rede. `AUTH_VALIDATE_PATH` sai do `Settings`, do `.sen.example` e dos testes de contrato.
+`AUTH_PROVIDERS_PATH`, `MANAGER_PROXY_URL` e `MANAGER_CLIENT_ID`: o README daquela branch já circulou com a MAG com o nome `GATEWAY_CLIENT_ID`; em 23/12 ela virou `MANAGER_CLIENT_ID`, para as variáveis do Manager terem um só prefixo. Os nomes seguem §4.1 dos padrões (`AUTH_` para a API de auth, `SEN_` para a credencial, `MANAGER_` para o Manager do cliente). `SEN_PROVIDER` daquela branch não entra (22/12): o provedor é sempre o padrão do `/providers` ou o `--provider` da linha de comando. Sem `AUTH_PROVIDERS_PATH`, o path do `/providers` é o `AUTH_LOGIN_PATH` sem o sufixo `/oauth2/token` mais `/providers`; se o `AUTH_LOGIN_PATH` não terminar em `/oauth2/token`, o override é obrigatório e a ausência é erro antes da rede. `AUTH_VALIDATE_PATH` sai do `Settings`, do `.sen.example` e dos testes de contrato.
 
 ### D15 — O que mantém os casos de uso longe da CLI
 

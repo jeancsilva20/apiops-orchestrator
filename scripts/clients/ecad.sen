@@ -1,3 +1,5 @@
 # Orchestrator Auth API do ECAD.
 AUTH_HOST="https://api-dev.ecad.org.br"
 AUTH_LOGIN_PATH="/orq-auth/v1/oauth2/token"
+# `client_id` da App do canal (CLI) no gateway; preencha quando a App existir.
+# MANAGER_CLIENT_ID=""
