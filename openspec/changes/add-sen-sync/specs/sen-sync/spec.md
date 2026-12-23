@@ -23,18 +23,18 @@ contexto do Typer, montada no composition root de forma preguiçosa.
 
 ### Requirement: API and revision are read as the session sees them
 
-O comando SHALL usar o token da sessão do `sen login`, exigindo o time APIOps como os outros
+O comando SHALL usar o token da sessão do `sen login` pelo broker gravado nela, como os outros
 comandos; sem sessão válida, `401` ou `403`, MUST encerrar com `exit 2`. A API SHALL ser lida por
-`GET /apis/{id}` e a regra de `api-visibility` SHALL ser aplicada ao `visibility` da resposta: API
-inexistente e invisível MUST responder com a mesma mensagem e `exit 3`. A revisão SHALL ser procurada
+`GET /apis/{id}`; quem decide se ela existe para a sessão é o broker do Manager, e `404` MUST
+responder com a mensagem de API não encontrada e `exit 3`. A revisão SHALL ser procurada
 pelo `revisionNumber` em `revisions[]` e lida por `GET /revisions/{id}`; número inexistente (listando
 os disponíveis) e revisão sem recursos MUST encerrar com `exit 4`. Erro de rede ou 5xx MUST encerrar
 com `exit 7`. O swagger da revisão SHALL ser lido por `GET /revisions/{id}/swagger` e MUST ser
 OpenAPI 3; Swagger 2.0 ou documento sem `openapi` MUST encerrar com `exit 4`, orientando a migração
 no Manager. O comando MUST NOT emitir nenhuma chamada além de `GET`.
 
-#### Scenario: Dev fora da visibilidade
-- **WHEN** a sessão de dev roda `sen sync --id 400 --revision 4` e a API 400 é `GROUP` de outro grupo
+#### Scenario: API fora do alcance da sessão
+- **WHEN** o usuário roda `sen sync --id 400 --revision 4` e o `GET /apis/400` responde `404` (inexistente ou fora do que o broker entrega à sessão)
 - **THEN** o comando encerra com `exit 3` e "API 400 não encontrada ou sem permissão de acesso.", sem `GET /revisions`
 
 #### Scenario: Revisão inexistente
@@ -63,10 +63,10 @@ argumentos MUST produzir a mesma árvore.
 
 #### Scenario: Template informado
 - **WHEN** o usuário roda `sen sync --id 425 --revision 4 --template 414`
-- **THEN** o sync confere `GET /apis/414` com a regra de visibilidade e grava `template: 414`, no lugar do valor do arquivo
+- **THEN** o sync confere `GET /apis/414` e grava `template: 414`, no lugar do valor do arquivo
 
 #### Scenario: Template inexistente
-- **WHEN** `--template 999` e a API 999 não existe ou não é visível
+- **WHEN** `--template 999` e o `GET /apis/999` responde `404`
 - **THEN** o comando encerra com `exit 3` e a mesma mensagem de API não encontrada, sem gravar nada
 
 #### Scenario: Cliente sem Adaptive Governance

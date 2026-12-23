@@ -31,7 +31,6 @@ from apiops_orchestrator.adapters.outbound.http.orchestrator_auth_api.orchestrat
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     INTERNAL_ERROR_MESSAGE,
 )
-from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
 from apiops_orchestrator.application.services.api_listing_service import (
     ApiListingService,
 )
@@ -213,8 +212,7 @@ def build_listing_service_factory():
     def factory() -> ApiListingService:
         settings = _load_settings()
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
-        session = _build_session_store(settings).load()
-        return ApiListingService(manager_adapter, governance_adapter, session=session)
+        return ApiListingService(manager_adapter, governance_adapter)
 
     return factory
 
@@ -223,8 +221,7 @@ def build_completeness_service_factory():
     def factory() -> CompletenessService:
         settings = _load_settings()
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
-        session = _build_session_store(settings).load()
-        return CompletenessService(manager_adapter, governance_adapter, session=session)
+        return CompletenessService(manager_adapter, governance_adapter)
 
     return factory
 
@@ -239,13 +236,11 @@ def build_validate_service_factory():
     def factory() -> ValidateService:
         settings = _load_settings()
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
-        session = _build_session_store(settings).load()
         return ValidateService(
             manager_api=manager_adapter,
             governance_api=governance_adapter,
             importer=LocalFileImporterAdapter(),
             settings=settings,
-            session=session,
         )
 
     return factory
@@ -291,29 +286,22 @@ def build_sync_service_factory():
     def factory() -> SyncService:
         settings = _load_settings()
         manager_adapter, governance_adapter = _build_platform_adapters(settings)
-        session = _build_session_store(settings).load()
         return SyncService(
             manager_api=manager_adapter,
             governance_api=governance_adapter,
             importer=LocalFileImporterAdapter(),
             writer=RepoWriterAdapter(),
-            session=session,
         )
 
     return factory
 
 
 def build_manager_api_factory():
-    """Adapter do Manager, settings e guarda de visibilidade, para os diagnósticos somente leitura."""
+    """Adapter do Manager e settings, para os diagnósticos somente leitura."""
 
     def factory():
         settings = _load_settings()
-        access = _build_platform_access(settings)
-        return (
-            _manager_adapter(access),
-            settings,
-            ApiAccessGuard(_build_session_store(settings).load()),
-        )
+        return _manager_adapter(_build_platform_access(settings)), settings
 
     return factory
 

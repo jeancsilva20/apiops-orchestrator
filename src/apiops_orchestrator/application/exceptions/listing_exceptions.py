@@ -29,10 +29,3 @@ class InvalidWindow(ApiCollectionError):
 
     def __init__(self, param: str, rule: str):
         super().__init__(self._TEMPLATES[rule].format(param=param))
-
-class InsufficientSessionError(ApiCollectionError):
-    def __init__(self):
-        super().__init__(
-            "Sua sessão não possui grupos de acesso, refaça `sen login` ou "
-            "acione o time de acesso."
-        )

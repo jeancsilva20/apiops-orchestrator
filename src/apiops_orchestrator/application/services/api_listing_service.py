@@ -8,20 +8,17 @@ from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
 from apiops_orchestrator.application.exceptions.listing_exceptions import (
     ApiCollectionError,
     ApiNotFound,
-    InsufficientSessionError,
     InvalidWindow,
 )
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     INTERNAL_ERROR_MESSAGE,
 )
-from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
 from apiops_orchestrator.application.services.manager_failure_translator import (
     classify_manager_failure,
     manager_failure_message,
 )
 from apiops_orchestrator.domain.models.api_catalog_model import ApiCatalogEntry
 from apiops_orchestrator.domain.models.catalog_revision_model import CatalogRevisionInfo
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
 from apiops_orchestrator.domain.ports.governance_api_port import GovernanceApiPort
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiPort,
@@ -59,16 +56,9 @@ def _catalog_access_error(
 
 
 class ApiListingService:
-    def __init__(
-        self,
-        manager_api: ManagerApiPort,
-        governance_api: GovernanceApiPort,
-        session: Optional[LoginSession] = None,
-    ):
+    def __init__(self, manager_api: ManagerApiPort, governance_api: GovernanceApiPort):
         self.manager_api = manager_api
         self.governance_api = governance_api
-        self.session = session
-        self._guard = ApiAccessGuard(session)
 
     def governance_available(self) -> bool:
         """Whether the Manager may have the Adaptive Governance; only a confirmed absence is False."""
@@ -97,25 +87,16 @@ class ApiListingService:
         limit: Optional[int],
     ) -> List[ApiCatalogEntry]:
         if api_id is not None:
-            return [self._visible_detail(api_id)]
-
-        if self.session is not None and not self.session.identity.groups:
-            raise InsufficientSessionError()
+            return [self._detail(api_id)]
 
         self._validate_window(offset, limit)
 
         start = int(offset) if offset is not None else 0
         size = int(limit) if limit is not None else None
-
-        if self._sees_everything():
-            # Visibilidade total: a janela do usuário é a do servidor, sem varrer
-            # o que vem antes do offset.
-            rows = self._scan_catalog(query, server_offset=start, needed=size)
-            return rows[:size] if size is not None else rows
-
-        needed = start + size if size is not None else None
-        rows = self._scan_catalog(query, server_offset=0, needed=needed)
-        return self._slice_window(rows, offset, limit)
+        # The window is the server's: the catalog already is what the broker
+        # gives the session, so nothing before the offset needs reading.
+        rows = self._scan_catalog(query, server_offset=start, needed=size)
+        return rows[:size] if size is not None else rows
 
     def api_revisions(self, api_id: int) -> List[CatalogRevisionInfo]:
         try:
@@ -124,7 +105,7 @@ class ApiListingService:
             raise _catalog_access_error(exc, api_id) from exc
 
     def _api_revisions_internal(self, api_id: int) -> List[CatalogRevisionInfo]:
-        entry = self._visible_detail(api_id)
+        entry = self._detail(api_id)
 
         listed = [
             revision
@@ -161,10 +142,10 @@ class ApiListingService:
         rows.sort(key=lambda row: row.revision_number)
         return rows
 
-    def _visible_detail(self, api_id: int) -> ApiCatalogEntry:
-        """Linha da API no catálogo; inexistente ou invisível vira `ApiNotFound`."""
+    def _detail(self, api_id: int) -> ApiCatalogEntry:
+        """Linha da API no catálogo; o que o catálogo não devolve vira `ApiNotFound`."""
         entry = self.manager_api.list_api_detail(api_id)
-        if not entry or not self._guard.can_see(entry.visibility()):
+        if not entry:
             raise ApiNotFound(api_id)
         return entry
 
@@ -197,39 +178,23 @@ class ApiListingService:
         if limit is not None and int(limit) <= 0:
             raise InvalidWindow("--limit", "gt_zero")
 
-    def _slice_window(
-        self,
-        rows: List[ApiCatalogEntry],
-        offset: Optional[int],
-        limit: Optional[int],
-    ) -> List[ApiCatalogEntry]:
-        start = int(offset) if offset is not None else 0
-        if limit is not None:
-            return rows[start : start + int(limit)]
-        return rows[start:] if start > 0 else rows
-
-    def _sees_everything(self) -> bool:
-        """Sem sessão (fluxo legado) ou super admin: nenhuma linha é filtrada."""
-        return self._guard.sees_everything()
-
     def _scan_catalog(
         self,
         query: Optional[str],
         server_offset: int,
         needed: Optional[int],
     ) -> List[ApiCatalogEntry]:
-        """Lê o catálogo em páginas até reunir `needed` linhas visíveis (ou o fim).
+        """Lê o catálogo em páginas, de `server_offset`, até reunir `needed` linhas (ou o fim).
 
         Nunca pede o catálogo inteiro de uma vez: a plataforma recusa respostas
         grandes (413). Se recusar uma página, repete a mesma posição com metade
-        do tamanho, e o tamanho reduzido vale até o fim da leitura. A
-        visibilidade é aplicada a cada página, no cliente. `needed=None` lê até
-        o fim (`--all`).
+        do tamanho, e o tamanho reduzido vale até o fim da leitura. `needed=None`
+        lê até o fim (`--all`).
         """
         page_size = _CATALOG_PAGE_SIZE
         position = server_offset
         seen: Set[int] = set()
-        visible: List[ApiCatalogEntry] = []
+        collected: List[ApiCatalogEntry] = []
 
         while True:
             try:
@@ -255,17 +220,17 @@ class ApiListingService:
                 raise ApiCollectionError(INTERNAL_ERROR_MESSAGE)
 
             seen.update(row.id for row in fresh)
-            visible.extend(self._filter_visibility(fresh))
+            collected.extend(fresh)
             position += len(rows)
 
-            if needed is not None and len(visible) >= needed:
+            if needed is not None and len(collected) >= needed:
                 break
             if len(rows) < page_size:
                 break
             if 0 <= page.total <= position:
                 break
 
-        return visible
+        return collected
 
     def _resolve_stage_names(self, workflow_ids: List[int]) -> Dict[int, Optional[str]]:
         resolved: Dict[int, Optional[str]] = {}
@@ -273,8 +238,3 @@ class ApiListingService:
             for stage in self.governance_api.get_workflow_stages(workflow_id):
                 resolved[stage.workflowStageId] = stage.workflowStageName
         return resolved
-
-    def _filter_visibility(
-        self, rows: List[ApiCatalogEntry]
-    ) -> List[ApiCatalogEntry]:
-        return [row for row in rows if self._guard.can_see(row.visibility())]

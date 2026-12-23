@@ -196,7 +196,7 @@ O usuário configura o `.sen` com:
 
 ### 3.2 Alcance
 
-O usuário só enxerga e opera as APIs que já vê no Manager. A CLI aplica a mesma regra de visibilidade do Manager:
+O usuário só enxerga e opera as APIs que já vê no Manager. Quem aplica a regra de visibilidade é o broker do Manager, com o token do próprio usuário; a CLI não a reproduz:
 
 | Visibilidade da API | Quem enxerga |
 |---|---|
@@ -204,4 +204,4 @@ O usuário só enxerga e opera as APIs que já vê no Manager. A CLI aplica a me
 | Me (privada) | O dono e os usuários listados |
 | Time | Quem pertence ao time dono da API |
 
-O super admin (esteira) enxerga tudo.
+A esteira enxerga o que o broker entrega ao usuário técnico dela.

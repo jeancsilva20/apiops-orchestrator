@@ -61,7 +61,7 @@ class SessionRejectedError(SyncError):
 
 
 class ApiNotFoundError(SyncError):
-    """Inexistente e invisível respondem igual (api-visibility)."""
+    """404 of the Manager: missing and out of the session's reach read the same."""
 
     exit_code = 3
 

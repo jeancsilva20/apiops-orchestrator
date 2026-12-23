@@ -59,7 +59,6 @@ def _service(mock_manager_api) -> ApiListingService:
     return ApiListingService(
         manager_api=mock_manager_api,
         governance_api=MagicMock(spec=GovernanceApiPort),
-        session=None,
     )
 
 

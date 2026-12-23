@@ -2256,7 +2256,7 @@ def diag_draft(
         RepoCanonicalReader,
     )
     from apiops_orchestrator.application.services.validate_service import (
-        api_visible,
+        read_api,
         target_number,
     )
     from apiops_orchestrator.domain.services.interceptor_flow import partition
@@ -2271,8 +2271,8 @@ def diag_draft(
         loaded = RepoCanonicalReader(LocalFileImporterAdapter()).load(str(target))
         spec = (loaded.basic_info or {}).get("spec") or {}
 
-        manager, settings, access = cast(Callable[[], Any], factory)()
-        api = api_visible(manager, access, spec.get("id"))
+        manager, settings = cast(Callable[[], Any], factory)()
+        api = read_api(manager, spec.get("id"))
         if api is None:
             _print_error(API_NOT_FOUND_TEMPLATE.format(api_id=spec.get("id")))
             raise typer.Exit(code=1)

@@ -28,7 +28,8 @@ esteira.
   `components.yaml` sempre, `contact`/`tags`/`security` no `api-basic-info.yaml` e os campos de
   contrato em cada arquivo de operação. O `--check` compara o contrato também.
 - Só `GET` no Manager; nenhuma escrita no Git. Token só da sessão do `sen login`, como nos outros
-  comandos; regra de visibilidade da API aplicada antes de qualquer leitura da revisão.
+  comandos; a API é lida antes de qualquer leitura da revisão, e quem decide se ela existe para a
+  sessão é o broker do Manager.
 - Exit codes por categoria (1 a 8), conforme a tabela da especificação; os da parte de Git (`5`
   por branch ou carga publicada, `7` por remoto inacessível) ficam reservados.
 - Novo módulo **Sincronizador**: `SyncService` na aplicação, a porta `RepoWriterPort` com adapter
@@ -48,7 +49,7 @@ esteira.
 
 ### Modified Capabilities
 
-- (nenhuma) — a regra de `api-visibility` é reusada como está.
+- (nenhuma).
 
 ## Impact
 
@@ -69,8 +70,7 @@ esteira.
 `adapters/outbound/template_repo/`, `adapters/outbound/diff_engine/.keep`,
 `tests/unit/application/services/test_versioner_service.py`.
 
-**Reuso** — `AdminTokenProvider` (sessão, time APIOps, token), `ApiAccessGuard` + `api_visible`
-(visibilidade), `ManagerApiPort.get_api_by_id` e `get_revision` (as mesmas leituras do script),
+**Reuso** — o resolvedor de acesso à plataforma (sessão pelo broker), `ManagerApiPort.get_api_by_id` e `get_revision` (as mesmas leituras do script),
 `RepoCanonicalReader` + `revision_payload.assemble` (sentido arquivos → modelo do Manager no
 `--check`), `repo_materializer` (sentido Manager → arquivos).
 

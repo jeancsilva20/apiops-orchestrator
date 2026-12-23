@@ -30,10 +30,6 @@ from apiops_orchestrator.application.exceptions.manager_failure_messages import 
 )
 from apiops_orchestrator.application.services.validate_service import ValidateService
 from apiops_orchestrator.domain.models.governance_model import GovernanceAvailability
-from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
-from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
-from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiGovernanceBlockedError,
     ManagerApiTransportRejectedError,
@@ -309,53 +305,20 @@ def test_spec_id_divergente_nao_aborta(tmp_path):
     assert "update_revision" in manager.chamadas
 
 
-# --- api-visibility ---------------------------------------------------------
-
-GRUPO_ALHEIO = {
-    "visibilityType": "GROUP",
-    "groupVisibility": {"name": "Lab-tech"},
-    "owner": "isaac.machado",
-    "users": [],
-}
+# --- API inexistente ou fora do alcance da sessão (404) --------------------
 
 
-BROKER = "https://auth.example.com/cli-2/broker/v1"
+class _ManagerSemAApi(ManagerFake):
+    def get_api_by_id(self, api_id=None):
+        self.chamadas.append("get_api_by_id")
+        raise ManagerApiTransportRejectedError(status_code=404, title="Not Found")
 
 
-def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
-    """A browser session of `name` in `groups` (APIOps by default)."""
-    return LoginSession(
-        provider=AuthProvider(
-            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
-            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
-        ),
-        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
-        identity=UserIdentity(
-            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
-        ),
-        brokerUrl=BROKER,
-    )
-
-
-def _sessao():
-    return _browser_session()
-
-
-def _servico_da_sessao(manager, sessao):
-    return ValidateService(
-        manager_api=manager,
-        governance_api=manager,
-        importer=LocalFileImporterAdapter(),
-        settings=_settings(),
-        session=sessao,
-    )
-
-
-def test_api_invisivel_aborta_logo_apos_ler_a_api(tmp_path):
-    manager = ManagerFake(api=dict(API, visibility=GRUPO_ALHEIO))
+def test_api_inexistente_aborta_logo_apos_ler_a_api(tmp_path):
+    manager = _ManagerSemAApi()
 
     with pytest.raises(ApiInaccessibleError) as capturado:
-        _servico_da_sessao(manager, _sessao()).validate(_repo(tmp_path), confirm=SIM)
+        _servico(manager).validate(_repo(tmp_path), confirm=SIM)
 
     assert manager.chamadas == ["get_api_by_id"]
     assert capturado.value.message.startswith(
@@ -365,45 +328,25 @@ def test_api_invisivel_aborta_logo_apos_ler_a_api(tmp_path):
     assert capturado.value.exit_code == 1
 
 
-class _ManagerSemAApi(ManagerFake):
-    def get_api_by_id(self, api_id=None):
-        self.chamadas.append("get_api_by_id")
-        raise ManagerApiTransportRejectedError(status_code=404, title="Not Found")
-
-
-def test_api_inexistente_responde_como_a_invisivel(tmp_path):
-    invisivel = ManagerFake(api=dict(API, visibility=GRUPO_ALHEIO))
-    with pytest.raises(ApiInaccessibleError) as expected:
-        _servico_da_sessao(invisivel, _sessao()).validate(_repo(tmp_path), confirm=SIM)
-
-    manager = _ManagerSemAApi()
-    with pytest.raises(ApiInaccessibleError) as capturado:
-        _servico_da_sessao(manager, _sessao()).validate(_repo(tmp_path), confirm=SIM)
-
-    assert capturado.value.message == expected.value.message
-    assert manager.chamadas == ["get_api_by_id"]
-
-
 def test_outra_recusa_do_get_da_api_nao_vira_api_inexistente(tmp_path):
     class _ManagerQueNega(ManagerFake):
         def get_api_by_id(self, api_id=None):
             raise ManagerApiTransportRejectedError(status_code=403, title="Forbidden")
 
     with pytest.raises(ManagerApiTransportRejectedError):
-        _servico_da_sessao(_ManagerQueNega(), _sessao()).validate(
-            _repo(tmp_path), confirm=SIM
-        )
+        _servico(_ManagerQueNega()).validate(_repo(tmp_path), confirm=SIM)
 
 
-def test_api_me_compartilhada_com_o_dev_segue_a_cascata(tmp_path):
-    compartilhada = {
-        "visibilityType": "ME",
+def test_api_de_qualquer_contexto_segue_a_cascata(tmp_path):
+    alheia = {
+        "visibilityType": "GROUP",
+        "groupVisibility": {"name": "Lab-tech"},
         "owner": "paulo.silva",
-        "users": [{"id": 7, "username": "isaac.machado"}],
+        "users": [],
     }
-    manager = ManagerFake(api=dict(API, visibility=compartilhada))
+    manager = ManagerFake(api=dict(API, visibility=alheia))
 
-    _servico_da_sessao(manager, _sessao()).validate(_repo(tmp_path), confirm=SIM)
+    _servico(manager).validate(_repo(tmp_path), confirm=SIM)
 
     assert "update_revision" in manager.chamadas
 

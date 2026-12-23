@@ -20,7 +20,7 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
 from apiops_orchestrator.domain.models.api_catalog_model import ApiCatalogEntry
 from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
-from apiops_orchestrator.domain.models.api_visibility_model import OwnershipContext
+from apiops_orchestrator.domain.models.api_catalog_model import OwnershipContext
 from apiops_orchestrator.domain.models.catalog_revision_model import (
     CatalogRevision,
     CatalogRevisionCompleteness,
@@ -142,9 +142,6 @@ def _translate_row(raw: Any) -> Optional[ApiCatalogEntry]:
         except ValueError:
             context_type = None
 
-    logins_raw = raw.get("contextUserLogins")
-    logins = [str(x) for x in (logins_raw if isinstance(logins_raw, list) else [])]
-
     return ApiCatalogEntry(
         id=api_id,
         name=_wire_str(raw.get("apiName", raw.get("name"))),
@@ -156,7 +153,6 @@ def _translate_row(raw: Any) -> Optional[ApiCatalogEntry]:
         updateDate=raw.get("updateDate"),
         contextType=context_type,
         contextGroupName=_wire_str(raw.get("contextGroupName")),
-        contextUserLogins=logins if isinstance(logins_raw, list) else [],
         lastRevisionNumber=last_number,
         revisions=revisions,
     )

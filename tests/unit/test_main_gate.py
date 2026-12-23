@@ -121,7 +121,6 @@ def test_listing_factory_builds_the_service_on_the_broker_without_a_guard(monkey
     assert service.manager_api.host == "https://gw.example.com/broker"
     assert service.governance_api.host == "https://gw.example.com/broker"
     assert service.manager_api.consumer_client_id is None
-    assert service.session is None
 
 
 def test_session_store_factory_does_not_load_settings(monkeypatch):

@@ -29,12 +29,7 @@ from apiops_orchestrator.domain.ports.governance_api_port import GovernanceApiPo
 from apiops_orchestrator.application.exceptions.listing_exceptions import (
     ApiCollectionError,
     ApiNotFound,
-    InsufficientSessionError,
 )
-from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
-from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
-from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 
 
 def _wire(raw) -> ApiCatalogEntry:
@@ -51,28 +46,6 @@ def _governance(availability=GovernanceAvailability.ENABLED):
     port = MagicMock(spec=GovernanceApiPort)
     port.availability.return_value = availability
     return port
-
-
-BROKER = "https://auth.example.com/cli-2/broker/v1"
-
-
-def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
-    """A browser session of `name` in `groups` (APIOps by default)."""
-    return LoginSession(
-        provider=AuthProvider(
-            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
-            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
-        ),
-        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
-        identity=UserIdentity(
-            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
-        ),
-        brokerUrl=BROKER,
-    )
-
-
-def _make_session(groups=None) -> LoginSession:
-    return _browser_session(groups)
 
 
 class TestApiListingService:
@@ -140,13 +113,11 @@ class TestApiListingService:
         mock_manager_api.get_api_by_id.assert_not_called()
 
 
-class TestVisibilityOnListing:
-    """Task 6 (rewire finder, sondas r5): listagem = API-FINDER, onlyMyContextApi=false.
+class TestFinderListing:
+    """Listagem pelo api-finder (sondas r5), sem filtro no cliente.
 
-    Visibilidade calculada no CLIENTE sobre contextType/contextGroupName
-    (GROUP exclusivamente por grupo; contextUserLogins so pesa em ME).
-    Paginacao server-side NAO caminha (skip inerte) - service pede
-    _limit = offset+limit e janela client-side (A3).
+    O catálogo já é o que o broker entrega à sessão: toda linha é listada e
+    a janela do usuário é a do servidor.
     """
 
     FINDER_ROWS = [
@@ -203,10 +174,8 @@ class TestVisibilityOnListing:
             call(limit=25, offset=0, query=None)
         ]
 
-    def test_offset_beyond_total_without_session_reads_from_server_offset(
-        self, mock_manager_api
-    ):
-        """Sem sessao (visibilidade total) o offset vai direto ao servidor."""
+    def test_offset_beyond_total_reads_from_server_offset(self, mock_manager_api):
+        """O offset vai direto ao servidor."""
         mock_manager_api.list_catalog_apis.return_value = _page([], 108)
         service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api)
 
@@ -234,87 +203,31 @@ class TestVisibilityOnListing:
         assert result[0].last_revision_number() == 1
         mock_manager_api.list_catalog_apis.assert_not_called()
 
-    def test_without_session_passes_through_unfiltered_legacy(
-        self, mock_manager_api
-    ):
-        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api, session=None)
+    def test_every_catalog_row_is_listed_whatever_its_context(self, mock_manager_api):
+        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api)
 
         result = service.list_apis()
 
+        # ORGANIZATION, GROUP, ME alheia e ME compartilhada: nenhuma é filtrada aqui
         assert [entry.id for entry in result] == [1, 2, 3, 4]
 
-    def test_developer_session_filters_by_visibility(self, mock_manager_api):
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api,
-            session=_make_session(groups=["APIOps"]),
-        )
-
-        result = service.list_apis()
-
-        # developer em APIOps ve ORGANIZATION (1) + GROUP APIOps (2);
-        # ME alheia (3) some; Shared-ME (4) aparece via contextUserLogins
-        assert [entry.id for entry in result] == [1, 2, 4]
-
-    def test_group_context_denied_when_only_in_context_user_logins(
-        self, mock_manager_api
-    ):
-        # Restricao selada: GROUP exige pertenca ao GRUPO - a lista de logins
-        # nao concede. isaac NAO esta em APIOps aqui.
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api,
-            session=_make_session(groups=["OutroGrupo"]),
-        )
-
-        result = service.list_apis()
-
-        assert [entry.id for entry in result] == [1, 4]
-
-    def test_session_without_groups_blocked(self, mock_manager_api):
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api, session=_make_session(groups=[])
-        )
-
-        with pytest.raises(InsufficientSessionError, match="grupos de acesso"):
-            service.list_apis()
-
-
-    def test_drill_down_shows_api_visible_to_the_session(self, mock_manager_api):
+    def test_drill_down_shows_whatever_the_catalog_returns(self, mock_manager_api):
         mock_manager_api.list_api_detail.return_value = _wire(
-            {"apiId": 9, "contextType": "GROUP", "contextGroupName": "APIOps"}
+            {"apiId": 9, "contextType": "GROUP", "contextGroupName": "Lab-tech"}
         )
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api, session=_make_session(groups=["APIOps"])
-        )
+        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api)
 
         assert [entry.id for entry in service.list_apis(api_id=9)] == [9]
 
-    def test_drill_down_answers_invisible_api_like_a_missing_one(
-        self, mock_manager_api
-    ):
-        service = ApiListingService(
-            governance_api=_governance(), manager_api=mock_manager_api, session=_make_session(groups=["APIOps"])
-        )
-
+    def test_drill_down_without_catalog_row_is_not_found(self, mock_manager_api):
         mock_manager_api.list_api_detail.return_value = None
-        with pytest.raises(ApiNotFound) as inexistente:
+        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api)
+
+        with pytest.raises(ApiNotFound) as excinfo:
             service.list_apis(api_id=9)
 
-        mock_manager_api.list_api_detail.return_value = _wire(
-            {"apiId": 9, "contextType": "GROUP", "contextGroupName": "Lab-tech"}
-        )
-        with pytest.raises(ApiNotFound) as invisivel:
-            service.list_apis(api_id=9)
-
-        assert str(invisivel.value) == str(inexistente.value)
+        assert str(excinfo.value) == "API 9 não encontrada ou sem permissão de acesso."
         mock_manager_api.list_catalog_apis.assert_not_called()
-
-    def test_drill_down_without_session_ignores_visibility(self, mock_manager_api):
-        mock_manager_api.list_api_detail.return_value = _wire(
-            {"apiId": 9, "contextType": "GROUP", "contextGroupName": "Lab-tech"}
-        )
-        service = ApiListingService(governance_api=_governance(), manager_api=mock_manager_api, session=None)
-
-        assert [entry.id for entry in service.list_apis(api_id=9)] == [9]
 
 
 MANAGER_SCORES = {8862: 74.3, 8876: 75.8, 8882: 88.8}
@@ -423,19 +336,6 @@ class TestApiRevisionsOrchestration:
         with pytest.raises(ApiNotFound):
             service.api_revisions(999)
 
-        mock_manager_api.get_revision_completeness.assert_not_called()
-
-    def test_invisible_api_reads_neither_stages_nor_completeness(
-        self, mock_manager_api, mock_governance_api
-    ):
-        service = ApiListingService(
-            manager_api=mock_manager_api, governance_api=mock_governance_api, session=_make_session(groups=["APIOps"])
-        )
-
-        with pytest.raises(ApiNotFound):
-            service.api_revisions(400)
-
-        mock_governance_api.get_workflow_stages.assert_not_called()
         mock_manager_api.get_revision_completeness.assert_not_called()
 
     def test_stage_failure_degrades_to_workflow_id(self, mock_manager_api, mock_governance_api):
@@ -553,13 +453,11 @@ class TestManagerFailureTranslation:
         assert str(excinfo.value) == INTERNAL_ERROR_MESSAGE
 
 
-def _catalog_row(api_id: int, visible: bool) -> ApiCatalogEntry:
-    """GROUP do grupo da sessão (visível) ou de outro grupo (oculta)."""
+def _catalog_row(api_id: int) -> ApiCatalogEntry:
     return _wire({
         "apiId": api_id, "apiName": f"API {api_id}", "description": "d",
         "version": "1", "basePath": f"/a{api_id}", "contextType": "GROUP",
-        "contextGroupName": "APIOps" if visible else "Outro_Grupo",
-        "owner": "alguem", "contextUserLogins": [], "revisions": [],
+        "contextGroupName": "Outro_Grupo", "owner": "alguem", "revisions": [],
     })
 
 
@@ -587,18 +485,17 @@ class _PagedCatalog:
         )
 
 
-def _paged_service(catalog, with_session=True):
+def _paged_service(catalog):
     port = MagicMock(spec=ManagerApiPort)
     port.list_catalog_apis.side_effect = catalog
-    session = _make_session(groups=["APIOps"]) if with_session else None
-    return ApiListingService(governance_api=_governance(), manager_api=port, session=session)
+    return ApiListingService(governance_api=_governance(), manager_api=port)
 
 
 class TestPagedCatalogScan:
     """Leitura paginada do catálogo (sen-list: Comando `sen list api`)."""
 
     def test_window_filled_on_first_page_costs_one_call(self):
-        catalog = _PagedCatalog([_catalog_row(i, True) for i in range(1, 128)])
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 128)])
 
         result = _paged_service(catalog).list_apis(offset=0, limit=10)
 
@@ -606,42 +503,23 @@ class TestPagedCatalogScan:
         assert catalog.calls == [{"limit": 25, "offset": 0, "query": None}]
 
     def test_no_request_ever_asks_more_than_one_page(self):
-        catalog = _PagedCatalog([_catalog_row(i, True) for i in range(1, 128)])
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 128)])
 
         _paged_service(catalog).list_apis(offset=0, limit=100)
 
         assert all(call["limit"] <= 25 for call in catalog.calls)
         assert [c["offset"] for c in catalog.calls] == [0, 25, 50, 75]
 
-    def test_low_visibility_keeps_reading_until_window_is_filled(self):
-        # só 1 a cada 10 APIs é visível: 10 visíveis exigem ~100 linhas
-        rows = [_catalog_row(i, i % 10 == 0) for i in range(1, 128)]
-        catalog = _PagedCatalog(rows)
-
-        result = _paged_service(catalog).list_apis(offset=0, limit=10)
-
-        assert [e.id for e in result] == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-        assert [c["offset"] for c in catalog.calls] == [0, 25, 50, 75]
-
     def test_catalog_ends_before_window_is_filled(self):
-        rows = [_catalog_row(i, i in (3, 40)) for i in range(1, 51)]
-        catalog = _PagedCatalog(rows)
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 31)])
 
-        result = _paged_service(catalog).list_apis(offset=0, limit=10)
+        result = _paged_service(catalog).list_apis(offset=0, limit=50)
 
-        assert [e.id for e in result] == [3, 40]
+        assert [e.id for e in result] == list(range(1, 31))
         assert [c["offset"] for c in catalog.calls] == [0, 25]
 
-    def test_window_offset_counts_over_visible_rows(self):
-        rows = [_catalog_row(i, i % 2 == 0) for i in range(1, 61)]
-        catalog = _PagedCatalog(rows)
-
-        result = _paged_service(catalog).list_apis(offset=5, limit=3)
-
-        assert [e.id for e in result] == [12, 14, 16]
-
     def test_413_halves_page_and_keeps_smaller_size_until_the_end(self):
-        catalog = _PagedCatalog([_catalog_row(i, True) for i in range(1, 41)], max_page=12)
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 41)], max_page=12)
 
         result = _paged_service(catalog).list_apis(offset=0, limit=30)
 
@@ -651,7 +529,7 @@ class TestPagedCatalogScan:
         ]
 
     def test_halving_sequence_goes_down_to_one(self):
-        catalog = _PagedCatalog([_catalog_row(i, True) for i in range(1, 4)], max_page=1)
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 4)], max_page=1)
 
         result = _paged_service(catalog).list_apis(offset=0, limit=2)
 
@@ -659,7 +537,7 @@ class TestPagedCatalogScan:
         assert [c["limit"] for c in catalog.calls] == [25, 12, 6, 3, 1, 1]
 
     def test_413_even_with_single_row_page_is_internal_error(self):
-        catalog = _PagedCatalog([_catalog_row(1, True)], max_page=0)
+        catalog = _PagedCatalog([_catalog_row(1)], max_page=0)
 
         with pytest.raises(ApiCollectionError) as excinfo:
             _paged_service(catalog).list_apis(offset=0, limit=10)
@@ -668,57 +546,53 @@ class TestPagedCatalogScan:
         assert [c["limit"] for c in catalog.calls] == [25, 12, 6, 3, 1]
 
     def test_platform_ignoring_offset_stops_with_internal_error(self):
-        rows = [_catalog_row(i, i == 1) for i in range(1, 60)]
+        rows = [_catalog_row(i) for i in range(1, 60)]
         catalog = _PagedCatalog(rows, ignore_offset=True)
 
         with pytest.raises(ApiCollectionError) as excinfo:
-            _paged_service(catalog).list_apis(offset=0, limit=10)
+            _paged_service(catalog).list_apis(offset=0, limit=50)
 
         assert str(excinfo.value) == INTERNAL_ERROR_MESSAGE
         assert len(catalog.calls) == 2  # a 2ª página idêntica interrompe o loop
 
     def test_row_repeated_across_pages_is_listed_once(self):
-        rows = [_catalog_row(i, True) for i in range(1, 26)]
+        rows = [_catalog_row(i) for i in range(1, 26)]
         # deslocamento concorrente: a API 25 reaparece no topo da 2ª página
-        rows += [_catalog_row(25, True)] + [_catalog_row(i, True) for i in range(26, 30)]
+        rows += [_catalog_row(25)] + [_catalog_row(i) for i in range(26, 30)]
         catalog = _PagedCatalog(rows)
 
         result = _paged_service(catalog).list_apis(offset=0, limit=50)
 
         assert [e.id for e in result] == list(range(1, 30))
 
-    def test_without_session_the_offset_goes_straight_to_the_server(self):
-        catalog = _PagedCatalog([_catalog_row(i, False) for i in range(1, 128)])
+    def test_offset_goes_straight_to_the_server(self):
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 128)])
 
-        result = _paged_service(catalog, with_session=False).list_apis(offset=50, limit=10)
+        result = _paged_service(catalog).list_apis(offset=50, limit=10)
 
         assert [e.id for e in result] == list(range(51, 61))
         assert catalog.calls == [{"limit": 25, "offset": 50, "query": None}]
 
     def test_missing_count_header_stops_on_short_page(self):
-        catalog = _PagedCatalog(
-            [_catalog_row(i, i == 30) for i in range(1, 31)], send_count=False
-        )
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 31)], send_count=False)
 
-        result = _paged_service(catalog).list_apis(offset=0, limit=10)
+        result = _paged_service(catalog).list_apis(offset=0, limit=50)
 
-        assert [e.id for e in result] == [30]
+        assert [e.id for e in result] == list(range(1, 31))
         assert [c["offset"] for c in catalog.calls] == [0, 25]
 
     def test_query_is_forwarded_on_every_page(self):
-        rows = [_catalog_row(i, i % 10 == 0) for i in range(1, 80)]
-        catalog = _PagedCatalog(rows)
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 80)])
 
-        _paged_service(catalog).list_apis(query="pagamentos", offset=0, limit=5)
+        _paged_service(catalog).list_apis(query="pagamentos", offset=0, limit=30)
 
         assert len(catalog.calls) > 1
         assert all(c["query"] == "pagamentos" for c in catalog.calls)
 
     def test_without_limit_reads_the_whole_catalog(self):
-        rows = [_catalog_row(i, i % 3 == 0) for i in range(1, 128)]
-        catalog = _PagedCatalog(rows)
+        catalog = _PagedCatalog([_catalog_row(i) for i in range(1, 128)])
 
         result = _paged_service(catalog).list_apis(offset=0, limit=None)
 
-        assert [e.id for e in result] == [i for i in range(1, 128) if i % 3 == 0]
+        assert [e.id for e in result] == list(range(1, 128))
         assert [c["offset"] for c in catalog.calls] == [0, 25, 50, 75, 100, 125]

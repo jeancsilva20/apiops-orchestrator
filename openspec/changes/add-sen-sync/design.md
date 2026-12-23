@@ -13,7 +13,7 @@ script implementa, só que ligadas ao `sen validate`/`sen publish`:
 | `resolver_fluxo`, `bloco_heranca`, `gerar_basic_info`, `gerar` | `domain/services/repo_materializer.py` (`materialize(api, revision)`) | usado só por testes (oracle e baterias 417/425); protegido por oracle byte a byte contra `exemplos-gerados/saida` |
 | `contrato_operacoes`, `contrato_raiz`, `gerar_components`, `sem_extensoes`, `expandir_parametro` | `domain/services/openapi_contract.py` (sentido swagger → repositório, novo neste change) | ao lado do sentido inverso, `extract_contract`/`apply_contract`, que o validate e o publish já usam |
 | `escrever` | — | a porta nova |
-| validação de sessão, time, visibilidade | `AdminTokenProvider`, `require_access`, `ApiAccessGuard` + `api_visible` | |
+| validação de sessão | o resolvedor de acesso à plataforma (sessão pelo broker; a visibilidade é do broker) | |
 
 Diff medido em 2026-11-12 entre a saída do script e a do `materialize` para as fixtures 417 e 400
 (sem contrato): mesmos caminhos e mesmos arquivos; diferenças só de aspas em strings, do texto dos
@@ -69,10 +69,10 @@ Reintroduziria o reparo 24 e invalidaria o oracle sem ganho funcional.
 
 ### D2 — Leitura do Manager igual ao script, pelas operações que o port já tem
 
-`GET /apis/{id}` (com a regra de visibilidade aplicada ao `visibility` da resposta, via
-`api_visible`, sem chamada extra), `revisions[]` procurado pelo `revisionNumber`, `GET
+`GET /apis/{id}` (`404` responde API não encontrada; quem decide se a API existe para a sessão é o
+broker), `revisions[]` procurado pelo `revisionNumber`, `GET
 /revisions/{id}`. O Publicador não ganha operação nova: `get_api_by_id` e `get_revision` já
-existem. API inexistente e invisível respondem com a mesma mensagem (`API_NOT_FOUND_TEMPLATE`),
+existem. API inexistente e fora do alcance respondem com a mesma mensagem (`API_NOT_FOUND_TEMPLATE`),
 exit `3`. Revisão inexistente lista os números disponíveis; revisão sem recursos aborta; os dois
 com exit `4`.
 
@@ -140,7 +140,7 @@ contagens, avisos; no `--check`, a lista de diferenças). O texto mostra só a p
 ```
 argumentos      api-id × spec.id existente (exit 1 / 5)                      sem rede
 sessão          token da sessão, time APIOps (2)                             auth
-API             GET /apis/{id} + visibilidade (3)                            GET
+API             GET /apis/{id} (3)                                           GET
 revisão         revisionNumber em revisions[], GET /revisions/{id} (4)       GET
 montagem        materialize(api, revisão, template=spec.template existente)  sem rede
 escrita         temporário + substituição da área gerenciada (6)             disco
@@ -197,7 +197,7 @@ wire). Campo conhecido vira atributo; campo desconhecido viaja em `model_extra` 
 
 - O port passa a devolver `Api` em `get_api_by_id` e `Revision` em `get_revision`; o adapter valida
   na borda e uma forma que o modelo recusa vira `ManagerApiUnexpectedResponseError`.
-- O sync, o `materialize` e a visibilidade (`from_api`) leem atributos. A resolução da revisão pelo
+- O sync e o `materialize` leem atributos. A resolução da revisão pelo
   número é `Api.revision_by_number`.
 - **Ponte transitória**: `validate`, `publish`, `deploy`, `ruler`, `contract_writer` e o `diag` da
   CLI chamam `as_wire(...)` na leitura e seguem no dicionário; `domain/services/revisions.py` atende
@@ -231,8 +231,7 @@ as baterias de escrita já declaravam; `null` e vazio continuam sem a chave.
 
 A spec previa o `spec.template` preenchido no onboarding e só preservado pelo sync; numa pasta
 vazia o arquivo saía com `template: ''`. A opção `--template <id>` grava o id depois de conferi-lo
-no Manager pela mesma regra de visibilidade da API (`GET /apis/<id>`, inexistente ou invisível →
-exit 3, nada gravado), para o erro não aparecer só no `validate`. Sem a opção, vale o arquivo. Com
+no Manager (`GET /apis/<id>`; `404` → exit 3, nada gravado), para o erro não aparecer só no `validate`. Sem a opção, vale o arquivo. Com
 `--check` é erro de uso: a verificação compara com o template que está no arquivo.
 
 ### D16 — Verificação só com diferenças e `apiTags` como conjunto (17/11)

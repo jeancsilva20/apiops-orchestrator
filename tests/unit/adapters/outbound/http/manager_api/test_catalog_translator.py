@@ -5,7 +5,7 @@ from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter 
     _translate_row,
 )
 from apiops_orchestrator.domain.models.api_catalog_model import ApiCatalogEntry
-from apiops_orchestrator.domain.models.api_visibility_model import OwnershipContext
+from apiops_orchestrator.domain.models.api_catalog_model import OwnershipContext
 
 
 def _row(raw) -> ApiCatalogEntry:
@@ -32,7 +32,6 @@ def test_listing_aliases_map_to_canonical_fields():
             "owner": "dueño",
             "contextType": "ME",
             "contextGroupName": "g",
-            "contextUserLogins": ["isaac.machado"],
             "lastRevision": 5,
             "revisions": [{"id": 5, "revisionNumber": 1}],
         }
@@ -43,7 +42,6 @@ def test_listing_aliases_map_to_canonical_fields():
     assert entry.name == "Pública"
     assert entry.lifeCycle == "PUBLISHED"
     assert entry.last_revision_number() == 1
-    assert entry.contextUserLogins == ["isaac.machado"]
 
 
 def test_blank_strings_become_none_and_valid_survive():

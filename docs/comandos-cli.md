@@ -40,10 +40,10 @@ Valem para todos os comandos.
   arquivo de configuração próprio da CLI (`.sen`) e o `.env` do projeto. O
   desenvolvedor usa o `.sen`; a esteira monta o `.env` a partir dos seus
   secrets.
-- **Cada um vê só as APIs a que tem acesso.** A CLI aplica a visibilidade da
-  API (organização, grupo ou usuário) em todo comando que recebe o id de uma
-  API. Uma API que o usuário não enxerga responde como se não existisse. A
-  esteira enxerga todas.
+- **Cada um vê só as APIs a que tem acesso.** Quem decide o que a sessão
+  enxerga é o broker do Manager, com o token do próprio usuário; a CLI mostra
+  o que ele responde, sem regra de visibilidade própria. Uma API fora do
+  alcance da sessão responde como se não existisse.
 - **Cliente sem Adaptive Governance.** A CLI descobre sozinha, a cada
   execução, se o cliente contratou o Adaptive Governance; não há configuração
   para isso. Sem ele, nada trava por governança: o que é do Adaptive
@@ -262,7 +262,7 @@ sen sync --id <api-id> --revision <n> [--repo <pasta>] [--template <id>] [--chec
 | `--id` | Id da API no Manager. Se o `spec.id` do `api-basic-info.yaml` já está preenchido, os dois precisam ser iguais |
 | `--revision` / `-r` | Número da revisão (`revisionNumber`, como aparece no Manager) que vai para o repositório |
 | `--repo` | Repositório local de destino (padrão: diretório atual) |
-| `--template` | Id da API template, gravado em `spec.template`. Conferido no Manager antes da gravação (inexistente ou invisível: exit 3). Sem a opção, o valor que já está no arquivo é mantido. Não se aplica ao `--check` |
+| `--template` | Id da API template, gravado em `spec.template`. Conferido no Manager antes da gravação (inexistente ou fora do alcance da sessão: exit 3). Sem a opção, o valor que já está no arquivo é mantido. Não se aplica ao `--check` |
 
 Em cliente sem Adaptive Governance, a carga grava o `api-basic-info.yaml` sem `apiTags` e o
 `--check` não compara esse campo; o resto é igual.
@@ -270,7 +270,7 @@ Em cliente sem Adaptive Governance, a carga grava o `api-basic-info.yaml` sem `a
 | `--output` / `-o` | Formato: texto (padrão), JSON ou YAML |
 
 **Carga.** Roda na raiz do repositório da API e só faz `GET` no Manager: lê a
-API, aplica a regra de visibilidade da sessão, procura a revisão pelo número,
+API, procura a revisão pelo número,
 lê o estado completo dela e o swagger (só OpenAPI 3; Swagger 2.0 é recusado).
 Gera `api-basic-info.yaml`, `all.yaml`, `components.yaml` e
 `resources/<slug>/{resource.yaml,<método>_<path>.yaml}` em memória e grava tudo
@@ -305,8 +305,8 @@ declarar. O `--check` compara o contrato também.
 
 **Códigos de saída:** `0` sucesso (no `--check`, sem diferença) · `1`
 argumento ausente ou inválido, repositório ilegível ou falha técnica · `2` sem
-sessão, token expirado ou recusado · `3` API inexistente ou fora da
-visibilidade · `4` revisão inexistente, sem recursos ou com swagger que não é
+sessão, token expirado ou recusado · `3` API inexistente ou fora do
+alcance da sessão · `4` revisão inexistente, sem recursos ou com swagger que não é
 OpenAPI 3 · `5` `spec.id`
 diferente do `<api-id>` · `6` caminho longo demais ou erro de escrita · `7`
 Manager inacessível · `8` o `--check` encontrou diferença.

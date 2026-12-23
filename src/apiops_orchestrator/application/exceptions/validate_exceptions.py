@@ -39,9 +39,9 @@ class ValidateError(Exception):
 
 
 class ApiInaccessibleError(ValidateError):
-    """A sessão não enxerga a API do repositório (api-visibility).
+    """The Manager answered 404 for the repository API.
 
-    Responde igual à API inexistente, sem dizer qual dos dois é o caso.
+    Missing and out of the session's reach read the same: the broker decides.
     """
 
     def __init__(self, api_id: Any):

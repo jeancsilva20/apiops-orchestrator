@@ -3,7 +3,7 @@
 Recebe **ports**, nunca adapters concretos, espelhando o `CompletenessService`.
 
     E1   carregar o repositório                       sem rede
-         ── visibilidade da API (api-visibility) ──   aborta logo após o GET da API
+         ── API existe para a sessão (404) ──          aborta logo após o GET da API
          ── guarda 1: version e basePath (D-11) ──    aborta antes de escrever
     E2   régua + conformidade + Custom                GET
          ── pré-check de governança ──                aborta ANTES de escrever
@@ -29,7 +29,6 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
 from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
     ManagerFailureKind,
 )
-from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
 from apiops_orchestrator.application.services.contract_writer import (
     ContractWriter,
     PreparedContract,
@@ -49,7 +48,6 @@ from apiops_orchestrator.application.services.revision_writer import (
     WrittenRevision,
 )
 from apiops_orchestrator.config.settings import Settings
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
 from apiops_orchestrator.domain.models.validate_view import (
     SCHEMA_SEN_VALIDATE_V1,
     DOCUMENTATION_SCOPE,
@@ -75,7 +73,6 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
 )
 from apiops_orchestrator.domain.services import revision_payload
-from apiops_orchestrator.domain.services.api_visibility import from_api_payload
 from apiops_orchestrator.domain.services.interceptor_flow import (
     composed_flow,
     partition,
@@ -88,17 +85,15 @@ GATE_COMPLETENESS = 70.0
 DRAFT_REVISION = 1
 
 
-def api_visible(
-    manager_api: ManagerApiPort, access: ApiAccessGuard, api_id: Any
-) -> Optional[Dict[str, Any]]:
-    """`GET /apis/{id}` da API do repositório; `None` se ela não existe ou a sessão não a enxerga."""
+def read_api(manager_api: ManagerApiPort, api_id: Any) -> Optional[Dict[str, Any]]:
+    """`GET /apis/{id}` of the repository API; None on 404 (missing or out of the session's reach)."""
     try:
         api = as_wire(manager_api.get_api_by_id(api_id)) or {}
     except ManagerApiTransportRejectedError as exc:
         if classify_manager_failure(exc) is not ManagerFailureKind.NOT_FOUND:
             raise
         return None
-    return api if access.can_see(from_api_payload(api)) else None
+    return api
 
 
 def target_number(settings: Settings) -> int:
@@ -148,12 +143,10 @@ class ValidateService:
         governance_api: GovernanceApiPort,
         importer: LocalFileImporterPort,
         settings: Settings,
-        session: Optional[LoginSession] = None,
     ):
         self._manager_api = manager_api
         self._importer = importer
         self._settings = settings
-        self._access = ApiAccessGuard(session)
         self._ruler = RulerService(manager_api, settings)
         self._governance = GovernancePrecheckService(governance_api)
         self._writer = RevisionWriter(manager_api, importer, command="validate")
@@ -190,7 +183,7 @@ class ValidateService:
         spec = loaded.basic_info.get("spec") or {}
 
         step("Consultando a API no Manager")
-        api = api_visible(self._manager_api, self._access, spec.get("id"))
+        api = read_api(self._manager_api, spec.get("id"))
         if api is None:
             raise ApiInaccessibleError(spec.get("id"))
         self._writer.guard_identity(spec, api)

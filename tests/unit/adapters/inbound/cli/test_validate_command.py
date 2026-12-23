@@ -13,11 +13,6 @@ import pytest
 from typer.testing import CliRunner
 
 from apiops_orchestrator.adapters.inbound.cli.cli_adapter import app
-from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
-from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
-from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
-from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
 from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
 )
@@ -350,20 +345,19 @@ def test_diag_structure_aponta_o_arquivo_base_ausente(tmp_path):
 
 
 class _ManagerDoDraft:
-    def __init__(self, visibility, workflow=None):
-        self.visibility = visibility
+    def __init__(self, exists=True, workflow=None):
+        self.exists = exists
         self.workflow = workflow or {}
         self.chamadas = []
 
     def get_api_by_id(self, api_id=None):
         self.chamadas.append("get_api_by_id")
-        if self.visibility is None:
+        if not self.exists:
             raise ManagerApiTransportRejectedError(status_code=404, title="Not Found")
         return {
             "id": api_id,
             "name": "Servico de Letras",
             "revisions": [{"id": 9161, "revisionNumber": 1}],
-            "visibility": self.visibility,
         }
 
     def get_revision(self, revision_id):
@@ -374,25 +368,14 @@ class _ManagerDoDraft:
         }
 
 
-def _diag_draft(tmp_path, visibility, output="json", workflow=None):
+def _diag_draft(tmp_path, exists=True, output="json", workflow=None):
     (tmp_path / "api-basic-info.yaml").write_text(
         "apiVersion: api-management.sensedia.com/v1\nkind: ApiBasicInfo\nspec:\n  id: 417\n",
         encoding="utf-8",
     )
     (tmp_path / "all.yaml").write_text("destination:\n  url: https://x\n", encoding="utf-8")
-    sessao = LoginSession(
-        provider=AuthProvider(
-            name="entra", type="browser", isDefault=True, brokerUrl="https://gw/broker",
-            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
-        ),
-        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
-        identity=UserIdentity(name="isaac.machado", email="isaac.machado@example.com", groups=["APIOps"]),
-        brokerUrl="https://gw/broker",
-    )
-    manager = _ManagerDoDraft(visibility, workflow)
-    factory = lambda: (  # noqa: E731
-        manager, SimpleNamespace(pipeline_mode=False), ApiAccessGuard(sessao)
-    )
+    manager = _ManagerDoDraft(exists, workflow)
+    factory = lambda: (manager, SimpleNamespace(pipeline_mode=False))  # noqa: E731
     resultado = runner.invoke(
         app,
         ["sen", "diag", "draft", "--repo", str(tmp_path), "-o", output],
@@ -401,11 +384,8 @@ def _diag_draft(tmp_path, visibility, output="json", workflow=None):
     return resultado, manager
 
 
-VISIVEL = {"visibilityType": "GROUP", "groupVisibility": {"name": "APIOps"}}
-
-
 def test_diag_draft_sem_workflow_nao_mostra_workflow_nem_stage(tmp_path):
-    resultado, _ = _diag_draft(tmp_path, VISIVEL, output="text")
+    resultado, _ = _diag_draft(tmp_path, output="text")
 
     assert resultado.exit_code == 0
     assert "revisão 9161 (#1)" in resultado.output
@@ -415,30 +395,23 @@ def test_diag_draft_sem_workflow_nao_mostra_workflow_nem_stage(tmp_path):
 
 def test_diag_draft_com_workflow_mostra_workflow_e_stage(tmp_path):
     resultado, _ = _diag_draft(
-        tmp_path, VISIVEL, output="text", workflow={"workflowId": 500, "workflowStageId": 1402}
+        tmp_path, output="text", workflow={"workflowId": 500, "workflowStageId": 1402}
     )
 
     assert resultado.exit_code == 0
     assert "workflow 500 · stage 1402" in " ".join(resultado.output.split())
 
 
-@pytest.mark.parametrize(
-    "visibility",
-    [{"visibilityType": "GROUP", "groupVisibility": {"name": "Lab-tech"}}, None],
-    ids=["invisivel", "inexistente"],
-)
-def test_diag_draft_de_api_invisivel_responde_como_inexistente(tmp_path, visibility):
-    resultado, manager = _diag_draft(tmp_path, visibility)
+def test_diag_draft_de_api_inexistente_responde_nao_encontrada(tmp_path):
+    resultado, manager = _diag_draft(tmp_path, exists=False)
 
     assert resultado.exit_code == 1
     assert "API 417 não encontrada ou sem permissão de acesso." in resultado.output
     assert manager.chamadas == ["get_api_by_id"]
 
 
-def test_diag_draft_de_api_visivel_mostra_a_revisao(tmp_path):
-    resultado, manager = _diag_draft(
-        tmp_path, {"visibilityType": "GROUP", "groupVisibility": {"name": "APIOps"}}
-    )
+def test_diag_draft_mostra_a_revisao(tmp_path):
+    resultado, manager = _diag_draft(tmp_path)
 
     assert resultado.exit_code == 0
     assert json.loads(resultado.output)["revision"]["managerId"] == 9161

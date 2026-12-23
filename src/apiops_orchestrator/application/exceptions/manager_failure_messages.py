@@ -24,6 +24,6 @@ UNAVAILABLE_MESSAGE = (
     "em instantes."
 )
 
-# Missing and invisible APIs share this text, so the answer never tells them
-# apart (api-visibility).
+# The platform may answer 404 for an API outside the session's reach, so the
+# text covers both without telling them apart.
 API_NOT_FOUND_TEMPLATE = "API {api_id} não encontrada ou sem permissão de acesso."

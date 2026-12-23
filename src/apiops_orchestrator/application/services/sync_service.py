@@ -1,7 +1,7 @@
 """Use-case do `sen sync` — carga e verificação de uma API do Manager no repositório.
 
     argumentos   api-id × spec.id existente                          sem rede
-    API          GET /apis/{id} + visibilidade                       GET
+    API          GET /apis/{id}                                      GET
     revisão      revisionNumber em revisions[], GET /revisions/{id}  GET
     contrato     GET /revisions/{id}/swagger, só OpenAPI 3           GET
     carga        materialize(api, revisão, template, swagger) → escrita atômica
@@ -37,7 +37,6 @@ from apiops_orchestrator.application.exceptions.sync_exceptions import (
     UnsupportedSwaggerError,
     WriteFailedError,
 )
-from apiops_orchestrator.application.services.api_access_guard import ApiAccessGuard
 from apiops_orchestrator.application.services.manager_failure_translator import (
     classify_manager_failure,
     manager_failure_message,
@@ -47,7 +46,6 @@ from apiops_orchestrator.application.services.repo_importer_service import (
 )
 from apiops_orchestrator.domain.models.api_model import Api, Revision
 from apiops_orchestrator.domain.models.interceptor_model import CustomInterceptor
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
 from apiops_orchestrator.domain.models.sync_view import (
     MODE_CHECK,
     MODE_LOAD,
@@ -68,7 +66,6 @@ from apiops_orchestrator.domain.ports.repo_writer_port import RepoWriteError, Re
 from apiops_orchestrator.domain.services import openapi_contract
 from apiops_orchestrator.domain.services import repo_layout as layout
 from apiops_orchestrator.domain.services import revision_diff, revision_payload
-from apiops_orchestrator.domain.services.api_visibility import from_api
 from apiops_orchestrator.domain.services.repo_materializer import (
     MaterializationResult,
     materialize,
@@ -122,13 +119,11 @@ class SyncService:
         governance_api: GovernanceApiPort,
         importer: LocalFileImporterPort,
         writer: RepoWriterPort,
-        session: Optional[LoginSession] = None,
     ):
         self._manager_api = manager_api
         self._governance_api = governance_api
         self._importer = importer
         self._writer = writer
-        self._access = ApiAccessGuard(session)
 
     def governance_available(self) -> bool:
         """Whether the Manager may have the Adaptive Governance; only a confirmed absence is False."""
@@ -317,16 +312,16 @@ class SyncService:
         return customs, outside
 
     def _check_template(self, template: int, step: Progress) -> None:
-        """The template API must exist and be visible, like the API itself."""
+        """The template API must exist for the session, like the API itself."""
         step("Consultando a API template no Manager")
         api: Optional[Api] = self._call(lambda: self._manager_api.get_api_by_id(template), template)
-        if api is None or not self._access.can_see(from_api(api)):
+        if api is None:
             raise ApiNotFoundError(template)
 
     def _read_remote(self, api_id: int, number: int, step: Progress) -> _Remote:
         step("Consultando a API no Manager")
         api: Optional[Api] = self._call(lambda: self._manager_api.get_api_by_id(api_id), api_id)
-        if api is None or not self._access.can_see(from_api(api)):
+        if api is None:
             raise ApiNotFoundError(api_id)
 
         summary = api.revision_by_number(number)

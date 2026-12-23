@@ -192,19 +192,6 @@ def test_api_list_drilldown_single_row():
     assert "usando padrões" not in result.output
     mock_service.list_apis.assert_called_once_with(api_id=400)
 
-def test_api_list_insufficient_session_translates_error():
-    from unittest.mock import MagicMock
-    from apiops_orchestrator.application.exceptions.listing_exceptions import (
-        InsufficientSessionError,
-    )
-    mock_service = MagicMock()
-    mock_service.list_apis.side_effect = InsufficientSessionError()
-
-    result = runner.invoke(app, ["sen", "list", "api"], obj={"api_listing_service_factory": lambda: mock_service})
-
-    assert result.exit_code == 1
-    assert "grupos de acesso" in result.output
-
 def test_api_list_no_apis_when_none_returned():
     """Test 'list api' when no APIs are returned."""
     from unittest.mock import MagicMock

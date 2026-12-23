@@ -33,28 +33,6 @@ from apiops_orchestrator.domain.ports.manager_api_port import (
     ManagerApiTransportRejectedError,
     ManagerApiTransportUnavailableError,
 )
-from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
-from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
-from apiops_orchestrator.domain.models.login_session_model import LoginSession
-from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
-
-BROKER = "https://auth.example.com/cli-2/broker/v1"
-
-
-def _browser_session(groups=None, name="isaac.machado") -> LoginSession:
-    """A browser session of `name` in `groups` (APIOps by default)."""
-    return LoginSession(
-        provider=AuthProvider(
-            name="entra", type="browser", isDefault=True, brokerUrl=BROKER,
-            issuer="https://login.example.test/v2.0", clientId="idp-app", scope="openid",
-        ),
-        token=IssuedToken(accessToken="x", tokenType="Bearer", expiresIn=3600),
-        identity=UserIdentity(
-            name=name, email=f"{name}@example.com", groups=["APIOps"] if groups is None else list(groups)
-        ),
-        brokerUrl=BROKER,
-    )
-
 
 READING = CatalogRevisionCompleteness(
     score=85.0, suggestions=["primeira dica", "segunda dica", "terceira dica"]
@@ -128,9 +106,9 @@ class TestHappyPath:
             "maturity", "gate", "suggestions",
         }
 
-    def test_unmapped_revision_id_yields_number_null_honestly(self, port):
+    def test_revision_without_number_in_the_frame_yields_null_honestly(self, port):
         port.get_revision_completeness.return_value = READING
-        port.list_api_detail.return_value = _entry()
+        port.list_api_detail.return_value = _translate_row({**IDENTITY_ROW, "revisions": [{"id": 9100}]})
 
         view = CompletenessService(port, _governance()).get_completeness(375, 9100)
 
@@ -166,54 +144,22 @@ class TestHappyPath:
         _sample_view(port)
 
         assert port.method_calls == [
-            call.get_revision_completeness(5513),
             call.list_api_detail(375),
+            call.get_revision_completeness(5513),
         ]
 
 
-class TestDegradableIdentity:
-    def test_lookup_failure_yields_blind_identity_view(self, port):
-        port.get_revision_completeness.return_value = READING
-        port.list_api_detail.side_effect = RuntimeError("finder down")
+class TestRequiredIdentity:
+    """A API vem do catálogo antes do completeness; quem decide se ela existe para a sessão é o broker."""
 
-        view = CompletenessService(port, _governance()).get_completeness(375, 5513)
-
-        assert view.api.manager_id == 375
-        assert view.api.name is None
-        assert view.api.version is None
-        assert view.api.context is None
-        assert view.score == 85.0
-
-    def test_blind_document_nulls_identiy_but_keeps_ids(self, port):
-        port.get_revision_completeness.return_value = READING
-        port.list_api_detail.side_effect = RuntimeError("finder down")
-
-        document = CompletenessService(port, _governance()).get_completeness(375, 5513).to_document()
-
-        assert document["api"] == {
-            "managerId": 375, "name": None, "version": None, "context": None
-        }
-        assert document["revision"] == {"managerId": 5513, "revisionNumber": None}
-        assert document["maturity"]["score"] == 85.0
-
-
-class TestVisibilityMatrix:
     @staticmethod
-    def _session(groups=None):
-        return _browser_session(groups)
-
-    @classmethod
-    def _completeness(
-        cls, port, identity_override: dict, revision_id=5513, with_session=True
-    ) -> CompletenessView:
+    def _completeness(port, identity_override: dict, revision_id=5513) -> CompletenessView:
         port.get_revision_completeness.return_value = READING
         port.list_api_detail.return_value = _translate_row({**IDENTITY_ROW, **identity_override})
-        session = cls._session() if with_session else None
-        service = CompletenessService(port, _governance(), session=session)
-        return service.get_completeness(375, revision_id)
+        return CompletenessService(port, _governance()).get_completeness(375, revision_id)
 
-    def test_dev_reads_the_api_before_the_completeness(self, port):
-        view = self._completeness(port, {"contextType": "GROUP", "contextGroupName": "APIOps"})
+    def test_the_api_is_read_before_the_completeness(self, port):
+        view = self._completeness(port, {"contextType": "GROUP", "contextGroupName": "AnotherTeam"})
 
         assert view.api.name == "Manager Training 1.0"
         assert port.method_calls == [
@@ -221,43 +167,24 @@ class TestVisibilityMatrix:
             call.get_revision_completeness(5513),
         ]
 
-    def test_group_owned_api_hidden_without_matching_group_is_not_found(self, port):
+    def test_api_missing_from_the_catalog_is_not_found(self, port):
+        port.get_revision_completeness.return_value = READING
+        port.list_api_detail.return_value = None
+
         with pytest.raises(CompletenessApiNotFound) as excinfo:
-            self._completeness(port, {"contextType": "GROUP", "contextGroupName": "AnotherTeam"})
+            CompletenessService(port, _governance()).get_completeness(375, 5513)
 
         assert str(excinfo.value) == "API 375 não encontrada ou sem permissão de acesso."
         port.get_revision_completeness.assert_not_called()
 
-    def test_invisible_api_answers_like_a_missing_one(self, port):
-        port.list_api_detail.return_value = None
-        service = CompletenessService(port, _governance(), session=self._session())
+    def test_404_of_the_catalog_reads_like_a_missing_api(self, port):
+        port.list_api_detail.side_effect = ManagerApiTransportRejectedError(status_code=404, title="x")
 
-        with pytest.raises(CompletenessApiNotFound) as missing:
-            service.get_completeness(375, 5513)
-        with pytest.raises(CompletenessApiNotFound) as invisible:
-            self._completeness(port, {"contextType": "GROUP", "contextGroupName": "AnotherTeam"})
+        with pytest.raises(CompletenessApiNotFound) as excinfo:
+            CompletenessService(port, _governance()).get_completeness(375, 5513)
 
-        assert str(invisible.value) == str(missing.value)
+        assert str(excinfo.value) == str(CompletenessApiNotFound(375))
         port.get_revision_completeness.assert_not_called()
-
-    def test_me_owned_api_visible_to_owner_session(self, port):
-        view = self._completeness(port, {"contextType": "ME", "owner": "isaac.machado"})
-
-        assert view.api.name == "Manager Training 1.0"
-        assert view.api.context is not None and view.api.context.type == "me"
-
-    def test_without_session_sees_regardless_of_context(self, port):
-        view = self._completeness(
-            port,
-            {"contextType": "GROUP", "contextGroupName": "AnotherTeam"},
-            with_session=False,
-        )
-
-        assert view.api.name == "Manager Training 1.0"
-
-    def test_unknown_context_is_not_found(self, port):
-        with pytest.raises(CompletenessApiNotFound):
-            self._completeness(port, {"contextType": "UNKNOWN_CONTEXT"})
 
     def test_revision_of_another_api_is_not_found(self, port):
         with pytest.raises(CompletenessNotFound) as excinfo:
@@ -266,42 +193,53 @@ class TestVisibilityMatrix:
         assert str(excinfo.value) == str(CompletenessNotFound(9175))
         port.get_revision_completeness.assert_not_called()
 
-    def test_without_session_keeps_reading_a_revision_outside_the_frame(self, port):
-        view = self._completeness(port, {}, revision_id=9175, with_session=False)
-
-        assert view.revision_number is None
-        assert view.score == 85.0
-
     @pytest.mark.parametrize(
         "failure, expected",
         [
             (ManagerApiTransportUnavailableError("timeout"), CompletenessPlatformError),
             (ManagerApiTransportRejectedError(status_code=401, title="x"), CompletenessUnauthorized),
-            (ManagerApiTransportRejectedError(status_code=404, title="x"), CompletenessApiNotFound),
             (ManagerApiTransportRejectedError(status_code=409, title="x"), CompletenessPlatformError),
         ],
     )
-    def test_lookup_failure_stops_dev_without_completeness(self, port, failure, expected):
+    def test_lookup_failure_stops_without_completeness(self, port, failure, expected):
         port.list_api_detail.side_effect = failure
-        service = CompletenessService(port, _governance(), session=self._session())
 
         with pytest.raises(expected) as excinfo:
-            service.get_completeness(375, 5513)
+            CompletenessService(port, _governance()).get_completeness(375, 5513)
 
         assert excinfo.value.exit_code == 2
         port.get_revision_completeness.assert_not_called()
 
     def test_lookup_unavailable_shows_the_family_message(self, port):
         port.list_api_detail.side_effect = ManagerApiTransportUnavailableError("timeout")
-        service = CompletenessService(port, _governance(), session=self._session())
 
         with pytest.raises(CompletenessPlatformError) as excinfo:
-            service.get_completeness(375, 5513)
+            CompletenessService(port, _governance()).get_completeness(375, 5513)
 
         assert excinfo.value.message == UNAVAILABLE_MESSAGE
 
+    def test_broker_refusal_shows_its_description(self, port):
+        port.list_api_detail.side_effect = ManagerApiTransportRejectedError(
+            status_code=403, title="Forbidden", description="Sem acesso à API."
+        )
+
+        with pytest.raises(CompletenessPlatformError) as excinfo:
+            CompletenessService(port, _governance()).get_completeness(375, 5513)
+
+        assert excinfo.value.message == "Sem acesso à API."
+        port.get_revision_completeness.assert_not_called()
+
 
 class TestRefusalMapping:
+    @pytest.fixture
+    def port(self) -> MagicMock:
+        port = MagicMock(spec=ManagerApiPort)
+        port.list_api_detail.return_value = _translate_row({
+            **IDENTITY_ROW,
+            "revisions": [{"id": 5513, "revisionNumber": 3}, {"id": 5501, "revisionNumber": 1}],
+        })
+        return port
+
     def test_404_maps_to_not_found(self, port):
         port.get_revision_completeness.side_effect = ManagerApiTransportRejectedError(
             status_code=404, title="Not Found"
