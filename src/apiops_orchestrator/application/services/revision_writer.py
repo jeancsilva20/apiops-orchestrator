@@ -36,6 +36,7 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     ValidateError,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
+    classify_manager_failure,
     manager_failure_text,
 )
 from apiops_orchestrator.application.services.repo_importer_service import (
@@ -322,5 +323,8 @@ class RevisionWriter:
         )
         default = manager_failure_text(exc)
         return PublicationRejectedError(
-            default or INTERNAL_ERROR_MESSAGE, reasons, target=target
+            default or INTERNAL_ERROR_MESSAGE,
+            reasons,
+            target=target,
+            failure_kind=classify_manager_failure(exc),
         )

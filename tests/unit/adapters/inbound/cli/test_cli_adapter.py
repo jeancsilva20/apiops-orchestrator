@@ -441,7 +441,7 @@ def test_completeness_without_revision_fails_pre_network_guiding_revisions():
     )
 
     assert result.exit_code == 1
-    assert "sen list api --id X --revisions" in " ".join(result.output.split())
+    assert "sen list api --id <api-id> --revisions" in " ".join(result.output.split())
     factory.assert_not_called()  # zero HTTP: nem fábrica sequer roda
     mock_service.get_completeness.assert_not_called()
 
@@ -533,7 +533,7 @@ def test_completeness_404_maps_to_exit2_notfound_guidance():
 
     assert result.exit_code == 2
     assert "5501" in result.output
-    assert "sen list api --id X --revisions" in " ".join(result.output.split())
+    assert "sen list api --id <api-id> --revisions" in " ".join(result.output.split())
 
 
 def test_completeness_without_governance_exits_3_with_its_message():
@@ -755,7 +755,7 @@ def _service_raising(method_name, error):
     ("error", "expected"),
     [
         ("unauthorized", "Faça `sen login` novamente"),
-        ("forbidden", "Acesso negado pelo Manager"),
+        ("forbidden", "Acesso negado."),
         ("unavailable", "Manager indisponível"),
         ("too_large", "erro interno"),
     ],

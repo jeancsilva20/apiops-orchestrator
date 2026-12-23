@@ -1,3 +1,8 @@
+from typing import Optional
+
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     API_NOT_FOUND_TEMPLATE,
     UNAUTHORIZED_MESSAGE,
@@ -5,19 +10,22 @@ from apiops_orchestrator.application.exceptions.manager_failure_messages import 
 
 
 class CompletenessError(Exception):
-    """Base dos erros de negócio do `sen completeness` (a CLI mapeia para exit/msg)."""
+    """Base dos erros de negócio do `sen completeness` (a CLI mapeia para exit/msg).
+
+    `failure_kind` is the Manager family, when the failure came from one.
+    """
 
     exit_code = 2
+    failure_kind: Optional[ManagerFailureKind] = None
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, failure_kind: Optional[ManagerFailureKind] = None):
         self.message = message
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
         super().__init__(self.message)
 
 
-_NOT_FOUND_TEMPLATE = (
-    "Revisão {revision_id} não encontrada. "
-    "Redescubra um REV ID válido: sen list api --id X --revisions."
-)
+_NOT_FOUND_TEMPLATE = "Revisão {revision_id} não encontrada."
 
 
 class CompletenessNotFound(CompletenessError):
@@ -32,7 +40,7 @@ class CompletenessApiNotFound(CompletenessError):
 
 class CompletenessUnauthorized(CompletenessError):
     def __init__(self):
-        super().__init__(UNAUTHORIZED_MESSAGE)
+        super().__init__(UNAUTHORIZED_MESSAGE, ManagerFailureKind.UNAUTHORIZED)
 
 
 class CompletenessDenied(CompletenessError):

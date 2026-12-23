@@ -22,10 +22,10 @@ from apiops_orchestrator.application.exceptions.validate_exceptions import (
     PublicationDivergenceError,
     PublicationRejectedError,
     InvalidApiTagsError,
+    PublishOutsidePipelineError,
     ValidateError,
 )
 from apiops_orchestrator.application.services.publish_service import (
-    PUBLISH_PIPELINE_ONLY,
     PublishService,
     require_pipeline,
 )
@@ -242,12 +242,12 @@ NOMES_DA_ESTEIRA = (
 @pytest.mark.parametrize("number", [None, 1, 2])
 def test_fora_da_esteira_recusa_antes_de_qualquer_chamada(tmp_path, number):
     manager = ManagerFake()
-    with pytest.raises(ValidateError) as capturado:
+    with pytest.raises(PublishOutsidePipelineError) as capturado:
         _servico(manager, mode="local", revision=number).publish(_repo(tmp_path))
 
     message = capturado.value.message
-    assert message == PUBLISH_PIPELINE_ONLY
-    assert "sen validate" in message
+    assert "A publicação é feita só pela esteira" in message
+    assert "sen " not in message
     assert not any(name in message for name in NOMES_DA_ESTEIRA)
     assert capturado.value.exit_code == 1
     assert manager.chamadas == []
@@ -459,15 +459,19 @@ def test_recusa_do_put_nomeia_a_revisao_alvo(tmp_path):
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_sessao_ou_acesso_negado_no_put_orienta_sen_login(tmp_path, status):
-    """P-6."""
+def test_sessao_ou_acesso_negado_no_put_carrega_a_familia(tmp_path, status):
+    """P-6: o texto não cita comando; a família leva a dica de login à CLI."""
+    from apiops_orchestrator.application.enums.manager_failure_kind_enum import ManagerFailureKind
+
     erro = ManagerApiTransportRejectedError(status_code=status, title="x", messages=[])
     manager = ManagerFake(erro_put=erro)
 
     with pytest.raises(PublicationRejectedError) as capturado:
         _servico(manager).publish(_repo(tmp_path))
 
-    assert "sen login" in capturado.value.message
+    expected = {401: ManagerFailureKind.UNAUTHORIZED, 403: ManagerFailureKind.FORBIDDEN}[status]
+    assert capturado.value.failure_kind is expected
+    assert "sen login" not in capturado.value.message
 
 
 # --- contrato de saída -------------------------------------------------------

@@ -17,6 +17,9 @@ linha de comando, e o `sen completeness` já o ocupa com outra semântica.
 
 from typing import Any, Dict, List, Optional
 
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     API_NOT_FOUND_TEMPLATE,
     UNAVAILABLE_MESSAGE,
@@ -29,13 +32,23 @@ from apiops_orchestrator.application.services.governance_precheck_service import
 
 
 class ValidateError(Exception):
-    """Base dos erros de negócio do `sen validate`."""
+    """Base dos erros de negócio do `sen validate`.
+
+    `failure_kind` is the Manager family, when the failure came from one.
+    """
 
     exit_code = 1
+    failure_kind: Optional[ManagerFailureKind] = None
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, failure_kind: Optional[ManagerFailureKind] = None):
         self.message = message
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
         super().__init__(self.message)
+
+
+# 401 and 403 of the template ruler: the family carries the login hint to the entry point.
+_SESSION_FAMILIES = {401: ManagerFailureKind.UNAUTHORIZED, 403: ManagerFailureKind.FORBIDDEN}
 
 
 class ApiInaccessibleError(ValidateError):
@@ -254,18 +267,19 @@ class RulerUnreachableError(ValidateError):
         elif status_code == 403:
             # Sessão expirada vem primeiro de propósito: é de longe a causa mais
             # comum e a única que o dev resolve sozinho. A plataforma devolve 403
-            # para os dois casos, então a ordem é a única ajuda que podemos dar.
+            # para os dois casos, então a ordem é a única ajuda que podemos dar;
+            # a dica de refazer o login é da CLI, pela família carregada abaixo.
             cause = (
-                "O acesso foi negado. Normalmente é sessão expirada: rode "
-                "`sen login` e tente de novo. Se continuar negado, a template pode "
-                "pertencer a outro ambiente."
+                "O acesso foi negado. Normalmente é sessão expirada; se persistir, "
+                "a template pode pertencer a outro ambiente."
             )
         else:
             cause = default_message or UNAVAILABLE_MESSAGE
         super().__init__(
             f"Não consegui ler a API-template {template_id}, e sem ela não há "
             f"padrão para comparar. {cause}\n\n"
-            "Nada foi publicado."
+            "Nada foi publicado.",
+            _SESSION_FAMILIES.get(status_code or 0),
         )
         self.template_id = template_id
         self.status_code = status_code
@@ -420,6 +434,7 @@ class PublicationRejectedError(ValidateError):
         default_message: str,
         reasons: Optional[List[str]] = None,
         target: str = "do rascunho",
+        failure_kind: Optional[ManagerFailureKind] = None,
     ):
         # `target` nomeia o que foi gravado: o `validate` grava o rascunho; o
         # `publish`, a revisão de um ambiente.
@@ -432,5 +447,16 @@ class PublicationRejectedError(ValidateError):
             )
         else:
             body = default_message
-        super().__init__(f"{body}\n\nNada foi publicado.")
+        super().__init__(f"{body}\n\nNada foi publicado.", failure_kind)
         self.reasons = reasons
+
+
+class PublishOutsidePipelineError(ValidateError):
+    """The publication was asked for outside the pipeline: nothing is written from a workstation."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "A publicação é feita só pela esteira: o comando não roda na sua máquina. "
+            "A subida do repositório para o rascunho é feita pela validação.\n\n"
+            "Nada foi publicado."
+        )

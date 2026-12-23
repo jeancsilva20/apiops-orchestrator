@@ -714,7 +714,12 @@ def test_recusa_de_validacao_no_put_mostra_o_motivo_da_plataforma(tmp_path, stat
 
 @pytest.mark.parametrize(
     ("status", "trecho"),
-    [(401, "sen login"), (403, "sen login"), (413, "erro interno"), (429, "erro interno")],
+    [
+        (401, "Sessão inválida ou expirada"),
+        (403, "Acesso negado."),
+        (413, "erro interno"),
+        (429, "erro interno"),
+    ],
 )
 def test_recusa_sem_motivo_util_usa_a_mensagem_da_familia(tmp_path, status, trecho):
     erro = ManagerApiTransportRejectedError(

@@ -13,10 +13,8 @@ from apiops_orchestrator.adapters.inbound.cli.cli_adapter import app
 from apiops_orchestrator.application.exceptions.validate_exceptions import (
     GovernanceBlockedError,
     IdentityMismatchError,
+    PublishOutsidePipelineError,
     ValidateError,
-)
-from apiops_orchestrator.application.services.publish_service import (
-    PUBLISH_PIPELINE_ONLY,
 )
 from apiops_orchestrator.application.models.deploy_view import DeployEnvironment
 from apiops_orchestrator.application.models.publish_view import (
@@ -196,12 +194,13 @@ def test_texto_revisao_fora_do_ar_avisa():
 
 
 def test_recusa_fora_da_esteira_encerra_com_1():
-    erro = ValidateError(PUBLISH_PIPELINE_ONLY)
+    erro = PublishOutsidePipelineError()
     resultado = runner.invoke(app, ["sen", "publish"], obj=_ctx(_ServicoFake(erro=erro)))
     output = " ".join(resultado.output.split())
 
     assert resultado.exit_code == 1
     assert "A publicação é feita só pela esteira" in output
+    assert "Nada foi publicado. Para validar o repositório na sua máquina, use `sen validate`." in output
     assert "Deseja prosseguir?" not in output
 
 

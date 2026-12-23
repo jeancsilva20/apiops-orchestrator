@@ -52,7 +52,9 @@ def _catalog_access_error(
         if api_id is not None:
             return ApiNotFound(api_id)
         kind = ManagerFailureKind.INTERNAL
-    return ApiCollectionError(manager_failure_message(kind, getattr(exc, "description", None)))
+    return ApiCollectionError(
+        manager_failure_message(kind, getattr(exc, "description", None)), failure_kind=kind
+    )
 
 
 class ApiListingService:

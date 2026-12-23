@@ -353,7 +353,8 @@ class SyncService:
                 return None
             if kind in (ManagerFailureKind.UNAUTHORIZED, ManagerFailureKind.FORBIDDEN):
                 raise SessionRejectedError(
-                    manager_failure_message(kind, getattr(exc, "description", None)) or ""
+                    manager_failure_message(kind, getattr(exc, "description", None)) or "",
+                    failure_kind=kind,
                 ) from exc
             if kind is ManagerFailureKind.UNAVAILABLE:
                 raise ManagerUnavailableError() from exc

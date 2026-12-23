@@ -1,15 +1,30 @@
+from typing import Optional
+
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     API_NOT_FOUND_TEMPLATE,
 )
 
 
 class ListingError(Exception):
-    exit_code = 1
+    """Base of the listing failures; `failure_kind` is the Manager family, when it came from one."""
 
-    def __init__(self, message: str, exit_code: int | None = None):
+    exit_code = 1
+    failure_kind: Optional[ManagerFailureKind] = None
+
+    def __init__(
+        self,
+        message: str,
+        exit_code: int | None = None,
+        failure_kind: Optional[ManagerFailureKind] = None,
+    ):
         self.message = message
         if exit_code is not None:
             self.exit_code = exit_code
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
         super().__init__(self.message)
 
 

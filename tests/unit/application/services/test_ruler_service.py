@@ -160,9 +160,13 @@ def test_mensagem_do_403_nomeia_as_duas_causas():
     )
     with pytest.raises(RulerUnreachableError) as capturado:
         servico.load(_basic_info(414))
+    from apiops_orchestrator.application.enums.manager_failure_kind_enum import ManagerFailureKind
+
     message = capturado.value.message
-    assert "sen login" in message and "outro ambiente" in message
-    assert message.index("sen login") < message.index("outro ambiente")
+    assert "sessão expirada" in message and "outro ambiente" in message
+    assert message.index("sessão expirada") < message.index("outro ambiente")
+    assert "sen login" not in message
+    assert capturado.value.failure_kind is ManagerFailureKind.FORBIDDEN
 
 
 @pytest.mark.parametrize("status", [400, 413, 429])

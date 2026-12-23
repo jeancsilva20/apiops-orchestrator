@@ -20,6 +20,9 @@ from apiops_orchestrator.application.exceptions.deploy_exceptions import (
     DeployFailedError,
     DeployGovernanceBlockedError,
 )
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     INTERNAL_ERROR_MESSAGE,
 )
@@ -30,6 +33,7 @@ from apiops_orchestrator.application.services.governance_precheck_service import
     GovernancePrecheckService,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
+    classify_manager_failure,
     manager_failure_text,
 )
 from apiops_orchestrator.application.services.repo_importer_service import (
@@ -382,7 +386,9 @@ class DeployService:
                 body = manager_failure_text(exc) or (
                     INTERNAL_ERROR_MESSAGE
                 )
-            raise self._failure(base, body, attempted=True) from exc
+            raise self._failure(
+                base, body, attempted=True, failure_kind=classify_manager_failure(exc)
+            ) from exc
         except ManagerApiError as exc:
             logger.info("deploy.falha_transporte type=%s", type(exc).__name__)
             body = manager_failure_text(exc) or (
@@ -393,6 +399,7 @@ class DeployService:
                 f"{body}\n\nNão foi possível confirmar se o deploy aconteceu. "
                 "Confira o ambiente no Manager antes de rodar de novo.",
                 attempted=True,
+                failure_kind=classify_manager_failure(exc),
             ) from exc
 
     def _verify(
@@ -459,6 +466,7 @@ class DeployService:
         accepted: bool = False,
         deployment_id: Optional[int] = None,
         new: Optional[DeployState] = None,
+        failure_kind: Optional[ManagerFailureKind] = None,
     ) -> DeployFailedError:
         """Erro de deploy com o resultado `FAILED`."""
         view = DeployView(
@@ -473,4 +481,4 @@ class DeployService:
                 reason=message,
             ),
         )
-        return DeployFailedError(message, view)
+        return DeployFailedError(message, view, failure_kind)

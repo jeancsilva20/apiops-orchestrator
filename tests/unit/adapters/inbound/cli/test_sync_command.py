@@ -159,6 +159,20 @@ def test_exit_codes_por_categoria(error, code):
     assert "Erro:" in result.output
 
 
+def test_sessao_recusada_pelo_manager_ganha_a_dica_de_login():
+    from apiops_orchestrator.application.enums.manager_failure_kind_enum import ManagerFailureKind
+    from apiops_orchestrator.application.exceptions.sync_exceptions import SessionRejectedError
+
+    error = SessionRejectedError("Sessão inválida ou expirada.", ManagerFailureKind.UNAUTHORIZED)
+    result = runner.invoke(
+        app, ["sen", "sync", "--id", "425", "--revision", "4"], obj=_ctx(_ServiceFake(error=error))
+    )
+    output = " ".join(result.output.split())
+
+    assert result.exit_code == 2
+    assert "Sessão inválida ou expirada. Nada foi gravado. Faça `sen login` novamente." in output
+
+
 def test_factory_ausente():
     result = runner.invoke(app, ["sen", "sync", "--id", "425", "--revision", "4"], obj={})
     assert result.exit_code == 1 and "indisponível" in result.output

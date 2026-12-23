@@ -2,6 +2,10 @@
 
 from typing import TYPE_CHECKING, List, Optional
 
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
+
 if TYPE_CHECKING:  # pragma: no cover
     from apiops_orchestrator.application.models.deploy_view import DeployView
 
@@ -9,12 +13,15 @@ NO_DEPLOYMENT = "Nenhum deploy foi feito."
 
 
 class DeployError(Exception):
-    """Base dos erros do `sen deploy`."""
+    """Base dos erros do `sen deploy`; `failure_kind` é a família da falha do Manager, quando houve uma."""
 
     exit_code = 1
+    failure_kind: Optional[ManagerFailureKind] = None
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, failure_kind: Optional[ManagerFailureKind] = None):
         self.message = message
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
         super().__init__(self.message)
 
 
@@ -45,6 +52,8 @@ class DeployGovernanceBlockedError(DeployError):
 class DeployFailedError(DeployError):
     """O deploy foi tentado e não terminou conferido; carrega o resultado com `FAILED`."""
 
-    def __init__(self, message: str, view: "DeployView"):
-        super().__init__(message)
+    def __init__(
+        self, message: str, view: "DeployView", failure_kind: Optional[ManagerFailureKind] = None
+    ):
+        super().__init__(message, failure_kind)
         self.view = view

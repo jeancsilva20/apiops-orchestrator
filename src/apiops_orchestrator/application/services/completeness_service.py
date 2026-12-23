@@ -96,7 +96,9 @@ class CompletenessService:
             return CompletenessDenied(revision_id)
         if kind is ManagerFailureKind.UNAUTHORIZED:
             return CompletenessUnauthorized()
-        return CompletenessPlatformError(manager_failure_message(kind, getattr(exc, "description", None)))
+        return CompletenessPlatformError(
+            manager_failure_message(kind, getattr(exc, "description", None)), kind
+        )
 
     def _required_identity(self, api_id: int, revision_id: int) -> ApiCatalogEntry:
         """The API as the catalog gives it to the session, holding the revision."""
@@ -121,7 +123,9 @@ class CompletenessService:
             return CompletenessApiNotFound(api_id)
         if kind is ManagerFailureKind.UNAUTHORIZED:
             return CompletenessUnauthorized()
-        return CompletenessPlatformError(manager_failure_message(kind, getattr(exc, "description", None)))
+        return CompletenessPlatformError(
+            manager_failure_message(kind, getattr(exc, "description", None)), kind
+        )
 
     def _build_api_block(self, api_id: int, entry: ApiCatalogEntry) -> CompletenessApi:
         context: Optional[CompletenessContext] = None

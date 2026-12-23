@@ -49,9 +49,12 @@ from apiops_orchestrator.application.exceptions.platform_access_exceptions impor
     SessionMissingError,
 )
 from apiops_orchestrator.application.exceptions.completeness_exceptions import (
+    CompletenessDenied,
     CompletenessError,
+    CompletenessNotFound,
 )
 from apiops_orchestrator.application.exceptions.validate_exceptions import (
+    PublishOutsidePipelineError,
     ValidateError,
 )
 from apiops_orchestrator.application.exceptions.deploy_exceptions import (
@@ -62,6 +65,8 @@ from apiops_orchestrator.application.models.completeness_view import Completenes
 from apiops_orchestrator.application.models.deploy_view import DeployState, DeployView
 from apiops_orchestrator.application.exceptions.sync_exceptions import (
     EXIT_DIFFERENCES,
+    InvalidRepositoryError,
+    MissingApiIdError,
     SyncError,
 )
 from apiops_orchestrator.application.models.sync_view import MODE_CHECK, SyncView
@@ -87,11 +92,15 @@ from apiops_orchestrator.domain.models.catalog_revision_model import CatalogRevi
 from apiops_orchestrator.application.exceptions.listing_exceptions import (
     ApiCollectionError,
 )
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     API_NOT_FOUND_TEMPLATE,
     INTERNAL_ERROR_MESSAGE,
 )
 from apiops_orchestrator.application.services.manager_failure_translator import (
+    classify_manager_failure,
     manager_failure_text,
 )
 from apiops_orchestrator.domain.ports.manager_api_port import ManagerApiError
@@ -260,11 +269,11 @@ def _exit_on_unexpected(exc: Exception, command: str, exit_code: int = 1) -> NoR
 
     Two categorized errors can still arrive here because service factories
     run inside the command's `try`: incomplete configuration (`CliError`) and
-    the platform access refusal (`LoginError`, completed here with the
-    `sen login` hint). Both keep their educational message. A Manager signal that
+    the platform access refusal (`LoginError`, completed here with the hint of
+    what to run). Both keep their educational message. A Manager signal that
     no use case translated (e.g. a 401 on a call the service does not wrap)
-    gets the shared family message, so an expired session still says
-    `sen login`. Anything else is an internal error for the user; type and
+    gets the shared family message and the family's hint, so an expired
+    session still points to the login. Anything else is an internal error for the user; type and
     stacktrace go to the log only, at INFO (with logging not wired, WARNING+
     would leak to stderr).
     """
@@ -272,14 +281,15 @@ def _exit_on_unexpected(exc: Exception, command: str, exit_code: int = 1) -> NoR
         _print_error(exc.message)
         raise typer.Exit(code=exc.exit_code)
     if isinstance(exc, LoginError):
-        _print_error(_login_message(exc))
+        _print_error(_with_hint(exc))
         raise typer.Exit(code=1)
     if isinstance(exc, ManagerApiError):
-        message = manager_failure_text(exc)
+        message = manager_failure_text(exc) or INTERNAL_ERROR_MESSAGE
+        hint = FAMILY_HINTS.get(classify_manager_failure(exc))
         logger.info(
             "cli.manager_failure command=%s type=%s", command, type(exc).__name__
         )
-        _print_error(message or INTERNAL_ERROR_MESSAGE)
+        _print_error(f"{message} {hint}" if hint else message)
         raise typer.Exit(code=exit_code)
     logger.info(
         "cli.unexpected_error command=%s type=%s",
@@ -378,7 +388,9 @@ def _confirm_default_provider() -> bool:
 
 
 RETRY_LOGIN_HINT = "Tente `sen login` novamente."
-LOGIN_HINTS: Tuple[Tuple[Type[LoginError], str], ...] = (
+REVISION_ID_HINT = "Redescubra um REV ID válido com `sen list api --id <api-id> --revisions`."
+# The command to run next, by failure type: the use cases' texts name none (D17).
+COMMAND_HINTS: Tuple[Tuple[Type[Exception], str], ...] = (
     (SessionMissingError, "Faça `sen login` e rode o comando novamente."),
     (NoDefaultProviderError, "Escolha um com `sen login --provider <nome>`."),
     (ProviderNotOfferedError, "Rode `sen login` sem `--provider` para usar o provedor padrão."),
@@ -389,22 +401,38 @@ LOGIN_HINTS: Tuple[Tuple[Type[LoginError], str], ...] = (
     (UnexpectedResponseError, RETRY_LOGIN_HINT),
     (IdTokenMismatchError, RETRY_LOGIN_HINT),
     (CallbackMismatchError, RETRY_LOGIN_HINT),
+    (CompletenessNotFound, REVISION_ID_HINT),
+    (CompletenessDenied, REVISION_ID_HINT),
+    (MissingApiIdError, "Use `sen sync --id <api-id> --revision <n>`."),
+    (InvalidRepositoryError, "Para refazer a carga, rode `sen sync` sem `--check`."),
+    (PublishOutsidePipelineError, "Para validar o repositório na sua máquina, use `sen validate`."),
 )
+# The same by Manager failure family, which reaches the CLI through the
+# exceptions of several commands (`failure_kind`).
+FAMILY_HINTS: Dict[ManagerFailureKind, str] = {
+    ManagerFailureKind.UNAUTHORIZED: "Faça `sen login` novamente.",
+    ManagerFailureKind.FORBIDDEN: (
+        "Rode `sen login` e tente de novo; se continuar negado, acione o time de acesso."
+    ),
+}
 
 
-def _login_hint(exc: LoginError) -> Optional[str]:
-    """The command to run next, by failure type; the use case's text names none."""
-    return next((hint for kind, hint in LOGIN_HINTS if isinstance(exc, kind)), None)
+def _hint_for(exc: Exception) -> Optional[str]:
+    """The command to run next: by the failure's type, else by the Manager family it carries."""
+    by_type = next((hint for kind, hint in COMMAND_HINTS if isinstance(exc, kind)), None)
+    family: Optional[ManagerFailureKind] = getattr(exc, "failure_kind", None)
+    return by_type or (FAMILY_HINTS.get(family) if family is not None else None)
 
 
-def _login_message(exc: LoginError, with_hint: bool = True) -> str:
+def _with_hint(exc: Exception, with_hint: bool = True) -> str:
     """The use case's text followed by the command to run next, when there is one."""
-    hint = _login_hint(exc) if with_hint else None
-    return f"{exc.message} {hint}" if hint else exc.message
+    message = getattr(exc, "message", None) or str(exc)
+    hint = _hint_for(exc) if with_hint else None
+    return f"{message} {hint}" if hint else message
 
 
 def _exit_on_login_error(exc: LoginError, with_hint: bool = True) -> NoReturn:
-    _print_error(_login_message(exc, with_hint), label="Erro de login:")
+    _print_error(_with_hint(exc, with_hint), label="Erro de login:")
     raise typer.Exit(code=exc.exit_code)
 
 
@@ -820,7 +848,7 @@ def list_apis(
     except typer.Exit:
         raise
     except ApiCollectionError as e:
-        _print_error(e)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=1)
     except Exception as e:
         _exit_on_unexpected(e, command="list api")
@@ -1064,7 +1092,7 @@ def _render_completeness_text(view: CompletenessView, score_only: bool) -> None:
 
 MISSING_TARGET_MESSAGE = (
     "Informe a API e a revisão: --id e --revision são obrigatórios. "
-    "Para descobrir os REV ID: sen list api --id X --revisions. "
+    "Para descobrir os REV ID: sen list api --id <api-id> --revisions. "
     "Detalhes: sen completeness --help"
 )
 
@@ -1112,7 +1140,7 @@ def completeness(
     except typer.Exit:
         raise
     except CompletenessError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="completeness", exit_code=CompletenessError.exit_code)
@@ -1536,7 +1564,7 @@ def validate(
     except _OperationCancelled:
         _exit_without_writing("Validação", EXIT_CANCELLED)
     except ValidateError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="validate")
@@ -1652,7 +1680,7 @@ def publish(
     except typer.Exit:
         raise
     except ValidateError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="publish")
@@ -1776,12 +1804,12 @@ def deploy(
         raise
     except DeployFailedError as e:
         if output is OutputFormat.TEXT:
-            _print_error(e.message)
+            _print_error(_with_hint(e))
         else:
             display_output(e.view.to_document(), output_format=output)
         raise typer.Exit(code=e.exit_code)
     except DeployError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="deploy")
@@ -2070,11 +2098,11 @@ def sync(
     except typer.Exit:
         raise
     except SyncError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except LoginError as e:
         # Sem sessão ou token expirado: exit 2 da tabela do sync.
-        _print_error(_login_message(e))
+        _print_error(_with_hint(e))
         raise typer.Exit(code=2)
     except Exception as e:
         _exit_on_unexpected(e, command="sync")
@@ -2237,7 +2265,7 @@ def diag_template(
     except typer.Exit:
         raise
     except ValidateError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="diag template")
@@ -2348,7 +2376,7 @@ def diag_draft(
     except typer.Exit:
         raise
     except ValidateError as e:
-        _print_error(e.message)
+        _print_error(_with_hint(e))
         raise typer.Exit(code=e.exit_code)
     except Exception as e:
         _exit_on_unexpected(e, command="diag draft")

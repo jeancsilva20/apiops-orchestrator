@@ -10,8 +10,11 @@
     8  (só na CLI) `--check` encontrou diferença
 """
 
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
+from apiops_orchestrator.application.enums.manager_failure_kind_enum import (
+    ManagerFailureKind,
+)
 from apiops_orchestrator.application.exceptions.manager_failure_messages import (
     API_NOT_FOUND_TEMPLATE,
     UNAVAILABLE_MESSAGE,
@@ -22,12 +25,15 @@ EXIT_DIFFERENCES = 8
 
 
 class SyncError(Exception):
-    """Base dos erros do `sen sync`."""
+    """Base dos erros do `sen sync`; `failure_kind` é a família da falha do Manager, quando houve uma."""
 
     exit_code = 1
+    failure_kind: Optional[ManagerFailureKind] = None
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, failure_kind: Optional[ManagerFailureKind] = None):
         self.message = message
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
         super().__init__(self.message)
 
 
@@ -36,8 +42,8 @@ class MissingApiIdError(SyncError):
 
     def __init__(self):
         super().__init__(
-            "Informe o id da API: `sen sync --id <api-id> --revision <n>`. O `spec.id` do "
-            f"`api-basic-info.yaml` ainda não está preenchido.\n\n{NOTHING_WRITTEN}"
+            "Informe o id da API: o `spec.id` do `api-basic-info.yaml` ainda não está "
+            f"preenchido.\n\n{NOTHING_WRITTEN}"
         )
 
 
@@ -48,16 +54,18 @@ class InvalidRepositoryError(SyncError):
         listed = "\n".join(f"  - {p}" for p in problems)
         super().__init__(
             "O repositório não está na estrutura esperada para a verificação:\n\n"
-            f"{listed}\n\nFaça a carga com `sen sync` ou corrija os arquivos."
+            f"{listed}\n\nCorrija os arquivos ou refaça a carga."
         )
         self.problems = list(problems)
 
 
 class SessionRejectedError(SyncError):
+    """401 or 403 of the Manager; the family goes with it so the entry point can hint the login."""
+
     exit_code = 2
 
-    def __init__(self, message: str):
-        super().__init__(f"{message}\n\n{NOTHING_WRITTEN}")
+    def __init__(self, message: str, failure_kind: Optional[ManagerFailureKind] = None):
+        super().__init__(f"{message}\n\n{NOTHING_WRITTEN}", failure_kind)
 
 
 class ApiNotFoundError(SyncError):
@@ -80,7 +88,7 @@ class RevisionNotFoundError(SyncError):
         listed = ", ".join(str(n) for n in available) or "nenhuma"
         super().__init__(
             f"A API {api_id} não tem revisão de número {number}. Disponíveis: {listed}.\n\n"
-            "O sen sync espera a API com as quatro revisões do APIOps (1 Draft, 2 DEV, "
+            "A carga espera a API com as quatro revisões do APIOps (1 Draft, 2 DEV, "
             f"3 HML, 4 PRD). Use um dos números listados ou prepare a API no Manager.\n\n"
             f"{NOTHING_WRITTEN}"
         )
@@ -105,8 +113,8 @@ class UnsupportedSwaggerError(SyncError):
 
     def __init__(self, number: int, document_format: str):
         super().__init__(
-            f"O swagger da revisão {number} está em {document_format}. O sen sync só "
-            "traz contrato OpenAPI 3: migre o swagger da API para OpenAPI 3 no "
+            f"O swagger da revisão {number} está em {document_format}. Só contratos "
+            "OpenAPI 3 são trazidos: migre o swagger da API para OpenAPI 3 no "
             f"Manager.\n\n{NOTHING_WRITTEN}"
         )
         self.document_format = document_format

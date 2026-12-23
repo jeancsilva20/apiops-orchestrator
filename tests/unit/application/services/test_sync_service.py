@@ -258,10 +258,14 @@ def test_revisao_sem_recursos_aborta(tmp_path):
 
 @pytest.mark.parametrize("status", [401, 403])
 def test_sessao_recusada_pelo_manager(tmp_path, status):
+    from apiops_orchestrator.application.enums.manager_failure_kind_enum import ManagerFailureKind
+
     manager = ManagerFake(error_api=ManagerApiTransportRejectedError(status, "Denied"))
     with pytest.raises(SessionRejectedError) as info:
         _service(manager).sync(tmp_path, api_id=417, revision_number=2)
-    assert info.value.exit_code == 2 and "sen login" in info.value.message
+    expected = {401: ManagerFailureKind.UNAUTHORIZED, 403: ManagerFailureKind.FORBIDDEN}[status]
+    assert info.value.exit_code == 2 and info.value.failure_kind is expected
+    assert "sen login" not in info.value.message
 
 
 def test_manager_indisponivel(tmp_path):

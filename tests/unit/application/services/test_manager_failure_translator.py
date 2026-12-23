@@ -59,9 +59,9 @@ def test_internal_message_never_sends_user_to_login_nor_exposes_http_details():
     assert "erro interno" in message
 
 
-def test_session_families_orient_login():
-    assert "sen login" in manager_failure_message(ManagerFailureKind.UNAUTHORIZED)
-    assert "sen login" in manager_failure_message(ManagerFailureKind.FORBIDDEN)
+def test_session_families_state_the_fact_and_name_no_command():
+    assert manager_failure_message(ManagerFailureKind.UNAUTHORIZED) == "Sessão inválida ou expirada."
+    assert manager_failure_message(ManagerFailureKind.FORBIDDEN) == "Acesso negado."
 
 
 def test_not_found_has_no_standard_text_each_command_words_it():

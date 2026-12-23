@@ -29,6 +29,7 @@ from apiops_orchestrator.domain.models.api_model import as_wire
 from apiops_orchestrator.application.exceptions.validate_exceptions import (
     GovernanceBlockedError,
     InvalidApiTagsError,
+    PublishOutsidePipelineError,
     ValidateError,
 )
 from apiops_orchestrator.application.services.contract_writer import ContractWriter
@@ -59,17 +60,10 @@ from apiops_orchestrator.domain.services import deployments, revision_payload
 
 logger = logging.getLogger(__name__)
 
-PUBLISH_PIPELINE_ONLY = (
-    "A publicação é feita só pela esteira: o comando não roda na sua máquina. "
-    "Para validar o repositório, use `sen validate`, que faz a subida no manager "
-    "na revisão de rascunho.\n\nNada foi publicado."
-)
-
-
 def require_pipeline(settings: Settings) -> None:
     """Recusa a publicação fora da esteira."""
     if not settings.pipeline_mode:
-        raise ValidateError(PUBLISH_PIPELINE_ONLY)
+        raise PublishOutsidePipelineError()
 
 
 def _now() -> str:
