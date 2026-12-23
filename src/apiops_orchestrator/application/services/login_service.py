@@ -1,33 +1,61 @@
-import logging
-import os
+"""Use cases of `sen login`: choose the provider, obtain a token, resolve the
+broker, identify the person at the broker and persist the session.
 
-from pydantic import ValidationError
+Depends only on ports and on values received by the constructor.
+"""
+
+import logging
+from typing import Callable, Dict, Optional, TypeVar
+from urllib.parse import urlsplit
 
 from apiops_orchestrator.application.exceptions.login_exceptions import (
-    AuthenticationRejectedError,
-    AuthenticationUnavailableError,
-    CredentialNotFoundError,
+    BrokerMissingError,
+    BrokerUntrustedError,
+    BrowserAuthorizationUnavailableError,
+    BrowserLoginUnsupportedError,
+    CallbackMismatchError,
+    FallbackBrokerNotHttpsError,
+    IdentityProviderRefusedError,
+    IdTokenMismatchError,
+    IssuerMismatchError,
     LoginError,
-    LoginProtocolError,
+    LoginNotConfiguredError,
+    LoginRefusedError,
+    ManagerUnreachableError,
+    NoDefaultProviderError,
+    ProviderNotOfferedError,
     SessionPersistenceError,
+    UnexpectedResponseError,
+    UnsupportedProviderError,
 )
-from apiops_orchestrator.config import settings as settings_module
-from apiops_orchestrator.config.settings import Settings
-from apiops_orchestrator.domain.models.login_session_model import (
-    LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS,
-    PROFILE_DEVELOPER,
-    LoginSession,
+from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider, ProviderType
+from apiops_orchestrator.domain.models.issued_token_model import IssuedToken
+from apiops_orchestrator.domain.models.login_session_model import LoginSession
+from apiops_orchestrator.domain.models.user_identity_model import UserIdentity
+from apiops_orchestrator.domain.ports.browser_authorization_port import (
+    AuthorizationRefusal,
+    AuthorizationRejectedError,
+    AuthorizationUnavailableError,
+    BrowserAuthorizationPort,
 )
 from apiops_orchestrator.domain.ports.orchestrator_auth_port import (
     AuthEndpointNotConfiguredError,
     AuthTransportRejectedError,
     AuthTransportUnavailableError,
+    AuthUnexpectedResponseError,
     OrchestratorAuthPort,
 )
 from apiops_orchestrator.domain.ports.session_store_port import (
     SessionStoreError,
     SessionStorePort,
 )
+from apiops_orchestrator.domain.ports.user_identity_port import (
+    UserIdentityPort,
+    UserIdentityRejectedError,
+    UserIdentityUnavailableError,
+    UserIdentityUnexpectedResponseError,
+)
+from apiops_orchestrator.domain.services.auth_id_token_validator import id_token_problems
 from apiops_orchestrator.infrastructure.observability.logging import (
     clear_operation_context,
     log_duration,
@@ -37,186 +65,200 @@ from apiops_orchestrator.infrastructure.observability.logging import (
 
 logger = logging.getLogger(__name__)
 
-REQUIRED_SESSION_FIELDS = (
-    "access_token",
-    "token_type",
-    "expires_in",
-    "extra_info",
-)
-
-PAYLOAD_INVALID_MESSAGE = "Falha na autenticação. " "Tente efetuar login novamente."
-
-
-def resolve_credential(settings: Settings) -> str:
-    """Single credential source: SEN_CREDENTIALS (Base64 blob passed intact). No fallback."""
-    value = (getattr(settings, "SEN_CREDENTIALS", None) or "").strip()
-    if not value:
-        raise CredentialNotFoundError(
-            "Credencial não encontrada: defina SEN_CREDENTIALS no arquivo .sen do diretório do aplicativo "
-            "(blob Base64 de client_id:secret) e rode `sen login` novamente."
-        )
-    return value
+T = TypeVar("T")
+TokenFlow = Callable[[], IssuedToken]
 
 
 class LoginService:
-    """Casos de uso do fluxo `sen login`.
+    """`login(provider_name)`: the provider's `type` chooses the flow; every
+    failure after the provider is chosen discards the previous session.
 
-    Dependências: SOMENTE ports (`OrchestratorAuthPort`,
-    `SessionStorePort`) e configuração. Nenhum import de adapter, infra
-    ou framework de inbound chega a este módulo.
+    Failures are the subclasses of `LoginError`, which carry the text.
     """
 
     def __init__(
         self,
-        auth_adapter: OrchestratorAuthPort,
+        auth: OrchestratorAuthPort,
+        identity: UserIdentityPort,
         session_store: SessionStorePort,
-        settings: Settings,
+        browser: Optional[BrowserAuthorizationPort] = None,
+        *,
+        fallback_broker_url: Optional[str] = None,
+        auth_host: Optional[str] = None,
     ) -> None:
-        self.auth_adapter = auth_adapter
+        self.auth = auth
+        self.identity = identity
         self.session_store = session_store
-        self.settings = settings
+        self.browser = browser
+        self.fallback_broker_url = fallback_broker_url
+        self.auth_host = auth_host
 
-    def login(self) -> LoginSession:
+    def login(self, provider_name: Optional[str] = None) -> LoginSession:
         set_span_id()
         set_status("IN PROGRESS")
         logger.info("auth.login.started")
         try:
-            credential = self._resolve_inputs()
-            raw_response = self._perform_login(credential)
-            session = self._parse_response(raw_response)
-            self._persist(session)
+            provider = self._choose_provider((provider_name or "").strip() or None)
+            flow = self._flow_for(provider)
+            try:
+                token = flow()
+                broker_url = self._resolve_broker(provider, token)
+                identity = self._identify(broker_url, token)
+                session = LoginSession(
+                    provider=provider, token=token, identity=identity, brokerUrl=broker_url
+                )
+                self._persist(session)
+            except LoginError:
+                self._discard_previous_session()
+                raise
         except LoginError as exc:
             set_status("FAILURE")
             logger.info("auth.login.failure category=%s", type(exc).__name__)
             clear_operation_context()
             raise
         set_status("SUCCESS")
-        logger.info("auth.login.success")
+        logger.info("auth.login.success provider_type=%s", provider.type)
         clear_operation_context()
         return session
 
-    def _resolve_inputs(self) -> str:
-        self._log_active_sources()
-        credential = resolve_credential(self.settings)
-        logger.info("auth.credentials.source resolved_from=SEN_CREDENTIALS")
-        return credential
+    # --- provider ------------------------------------------------------------
 
-    @staticmethod
-    def _log_active_sources() -> None:
-        """Reports availability of configuration sources (booleans only, never values)."""
-        process_available = any(
-            bool(os.getenv(key))
-            for key in ("SEN_CREDENTIALS", "AUTH_HOST", "AUTH_LOGIN_PATH")
+    def _choose_provider(self, name: Optional[str]) -> AuthProvider:
+        candidates = self._call_auth(
+            "auth.login.providers",
+            lambda: self.auth.providers(name=name) if name else self.auth.providers(default_only=True),
         )
-        logger.info(
-            "config.sources.active sen_file=%s env_file=%s process=%s",
-            settings_module.sen_path.is_file(),
-            settings_module.dotenv_path.is_file(),
-            process_available,
-        )
+        if not candidates:
+            if name:
+                raise ProviderNotOfferedError(name)
+            raise NoDefaultProviderError()
+        if len(candidates) > 1:
+            logger.error("auth.login.providers_ambiguous count=%s", len(candidates))
+            raise UnexpectedResponseError()
+        provider = candidates[0]
+        logger.info("auth.login.provider_chosen type=%s", provider.type)
+        return provider
 
-    def _perform_login(self, credential: str) -> dict:
-        """Chama o port e traduz os sinais de contrato em erros categorizados.
-
-        O guard de endpoint é antecipado aqui (fail-fast observável como
-        categoria antes da rede, pois o adapter valida URL pré-request).
-        Exceções fora do contrato do port são rede de segurança → unavailable.
-        """
-        try:
-            with log_duration("auth.login.request"):
-                return self.auth_adapter.login(credential)
-        except AuthEndpointNotConfiguredError as exc:
-            raise LoginError(str(exc)) from exc
-        except AuthTransportRejectedError:
-            raise AuthenticationRejectedError(
-                "Credencial recusada."
-            )
-        except AuthTransportUnavailableError:
-            logger.exception("auth.login.network_failure")
-            raise AuthenticationUnavailableError(
-                "API de autenticação indisponível ou falha de conexão após tentativas."
-            )
-        except Exception:
-            logger.exception("auth.login.network_failure")
-            raise AuthenticationUnavailableError(
-                "API de autenticação indisponível ou falha de conexão após tentativas."
-            )
-
-    def _parse_response(self, raw_response: dict) -> LoginSession:
-        """Translate the wire payload (snake_case with `extra_info` envelope) into
-        a LoginSession (camelCase). Protocol violations raise a single generic
-        message; supporting details (field names only) go to the internal log."""
-        raw = dict(raw_response or {})
-        candidate = raw.get("extra_info")
-        extra_info = candidate if isinstance(candidate, dict) else None
-        missing = [field for field in REQUIRED_SESSION_FIELDS if not raw.get(field)]
-        if extra_info is None or missing:
-            self._log_payload_invalid(
-                missing or ["extra_info"], reason="missing_core_fields"
-            )
-            raise LoginProtocolError(PAYLOAD_INVALID_MESSAGE)
-        try:
-            profile = str(extra_info.get("profile") or "")
-            if profile not in LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS:
-                self._log_payload_invalid(
-                    ["profile"], reason=f"unsupported_profile={profile}"
-                )
-                raise LoginProtocolError(PAYLOAD_INVALID_MESSAGE)
-            if str(raw.get("token_type") or "").lower() != "bearer":
-                self._log_payload_invalid(
-                    ["token_type"], reason="unsupported_token_type"
-                )
-                raise LoginProtocolError(PAYLOAD_INVALID_MESSAGE)
-            missing_by_profile = [
-                field
-                for field in LOGIN_PROTOCOL_PROFILE_REQUIRED_KEYS[profile]
-                if not extra_info.get(field)
-            ]
-            if missing_by_profile:
-                self._log_payload_invalid(
-                    missing_by_profile, reason=f"missing_{profile}_fields"
-                )
-                raise LoginProtocolError(PAYLOAD_INVALID_MESSAGE)
-            return self._build_session(profile, extra_info, raw)
-        except (TypeError, ValueError, KeyError, ValidationError) as exc:
-            self._log_payload_invalid(
-                [type(exc).__name__], reason="session_construction_failed"
-            )
-            raise LoginProtocolError(PAYLOAD_INVALID_MESSAGE) from exc
-
-    @staticmethod
-    def _build_session(profile: str, extra_info: dict, raw: dict) -> LoginSession:
-        """Map wire keys (route contract, snake_case) to model fields (camelCase)."""
-        session_input = {
-            "accessToken": str(raw["access_token"]),
-            "tokenType": str(raw["token_type"]),
-            "expiresIn": int(raw["expires_in"]),
-            "scope": str(extra_info["scope"]),
-            "profile": profile,
+    def _flow_for(self, provider: AuthProvider) -> TokenFlow:
+        flows: Dict[ProviderType, Callable[[AuthProvider], TokenFlow]] = {
+            ProviderType.BROWSER: self._browser_flow,
         }
-        if profile == PROFILE_DEVELOPER:
-            session_input.update(
-                {
-                    "userName": str(extra_info["user_name"]),
-                    "userEmail": str(extra_info["user_email"]),
-                    "userGroups": [str(group) for group in extra_info["user_groups"]],
-                }
+        supported = provider.supported_type
+        builder = flows.get(supported) if supported is not None else None
+        if builder is None:
+            logger.error("auth.login.provider_unsupported type=%s", provider.type)
+            raise UnsupportedProviderError(provider.name, provider.type)
+        return builder(provider)
+
+    # --- browser -------------------------------------------------------------
+
+    def _browser_flow(self, provider: AuthProvider) -> TokenFlow:
+        browser = self.browser
+        if browser is None:
+            raise BrowserLoginUnsupportedError()
+
+        def run() -> IssuedToken:
+            try:
+                with log_duration("auth.login.browser"):
+                    grant = browser.authorize(provider)
+            except AuthorizationRejectedError as exc:
+                raise _browser_rejection(exc) from exc
+            except AuthorizationUnavailableError as exc:
+                raise BrowserAuthorizationUnavailableError(exc.reason) from exc
+            token = self._call_auth(
+                "auth.login.token", lambda: self.auth.grant_authorization_code(provider, grant)
             )
-        else:
-            session_input.update(
-                {"adminAccessToken": str(extra_info["admin_access_token"])}
-            )
-        return LoginSession(**session_input)
+            self._check_id_token(provider, token, grant.nonce)
+            return token
+
+        return run
 
     @staticmethod
-    def _log_payload_invalid(fields, reason: str) -> None:
-        """Details are restricted to field names/shape labels, never payload values."""
-        logger.error(
-            "auth.login.payload_invalid reason=%s fields=%s", reason, ",".join(fields)
+    def _check_id_token(provider: AuthProvider, token: IssuedToken, nonce: str) -> None:
+        if not token.idToken:
+            return
+        problems = id_token_problems(
+            token.idToken, issuer=str(provider.issuer), client_id=str(provider.clientId), nonce=nonce
         )
+        if problems:
+            logger.error("auth.login.id_token_invalid checks=%s", ",".join(p.value for p in problems))
+            raise IdTokenMismatchError()
+
+    # --- token, broker, identity ---------------------------------------------
+
+    @staticmethod
+    def _call_auth(label: str, call: Callable[[], T]) -> T:
+        """Runs a call of the auth port translating its signals."""
+        try:
+            with log_duration(label):
+                return call()
+        except AuthEndpointNotConfiguredError as exc:
+            logger.error("auth.login.not_configured keys=%s", ",".join(exc.missing_keys))
+            raise LoginNotConfiguredError(exc.missing_keys) from exc
+        except AuthTransportRejectedError as exc:
+            raise LoginRefusedError(exc.description) from exc
+        except AuthTransportUnavailableError as exc:
+            raise ManagerUnreachableError() from exc
+        except AuthUnexpectedResponseError as exc:
+            raise UnexpectedResponseError() from exc
+
+    def _resolve_broker(self, provider: AuthProvider, token: IssuedToken) -> str:
+        for candidate, origin in ((token.brokerUrl, "token"), (provider.brokerUrl, "provider")):
+            if not candidate:
+                continue
+            if not self._trusted_broker(candidate):
+                logger.error("auth.login.broker_untrusted origin=%s", origin)
+                raise BrokerUntrustedError()
+            logger.info("auth.login.broker origin=%s", origin)
+            return candidate
+        if self.fallback_broker_url:
+            if urlsplit(self.fallback_broker_url).scheme != "https":
+                logger.error("auth.login.broker_fallback_not_https")
+                raise FallbackBrokerNotHttpsError()
+            logger.info("auth.login.broker origin=fallback")
+            return self.fallback_broker_url
+        logger.error("auth.login.broker_missing")
+        raise BrokerMissingError()
+
+    def _trusted_broker(self, url: str) -> bool:
+        """https and on the host of `AUTH_HOST`."""
+        candidate = urlsplit(url)
+        expected = urlsplit(self.auth_host or "")
+        return (
+            candidate.scheme == "https"
+            and bool(candidate.hostname)
+            and candidate.hostname == expected.hostname
+        )
+
+    def _identify(self, broker_url: str, token: IssuedToken) -> UserIdentity:
+        try:
+            with log_duration("auth.login.identity"):
+                return self.identity.whoami(broker_url, token.accessToken)
+        except UserIdentityRejectedError as exc:
+            raise LoginRefusedError(exc.description) from exc
+        except UserIdentityUnavailableError as exc:
+            raise ManagerUnreachableError() from exc
+        except UserIdentityUnexpectedResponseError as exc:
+            raise UnexpectedResponseError() from exc
+
+    # --- session -------------------------------------------------------------
 
     def _persist(self, session: LoginSession) -> None:
         try:
             self.session_store.save(session)
         except SessionStoreError as exc:
-            raise SessionPersistenceError(str(exc)) from exc
+            raise SessionPersistenceError() from exc
+
+    def _discard_previous_session(self) -> None:
+        try:
+            self.session_store.clear()
+        except SessionStoreError:
+            logger.warning("auth.login.previous_session_not_cleared")
+
+
+def _browser_rejection(exc: AuthorizationRejectedError) -> LoginError:
+    if exc.reason is AuthorizationRefusal.ERROR:
+        return IdentityProviderRefusedError(exc.description)
+    if exc.reason is AuthorizationRefusal.ISSUER:
+        return IssuerMismatchError()
+    return CallbackMismatchError()

@@ -14,11 +14,11 @@
 - [x] 1.5 `BrowserAuthorizationPort` e `adapters/outbound/oidc/browser_authorization_adapter.py` (well-known direto no IdP, `issuer` idêntico, servidor de retorno em `127.0.0.1`, primeira resposta só, `Host` e `state` conferidos, 300 s, `on_authorization_url` injetado, abertura no WSL)
 - [x] 1.6 `UserIdentityPort` e `adapters/outbound/http/manager_broker/user_identity_adapter.py` (`GET <broker>/me`, Bearer, header `client_id`)
 - [x] 1.7 `LoginSession` composta (`provider`, `token`, `identity`, `brokerUrl`; D5) e `SessionStore` aceitando só o formato novo; `SessionStorePort.clear()` e `load(include_expired)`
-- [ ] 1.8 `LoginService.login(provider_name)`: valores pelo construtor (D15), resolução do nome (D1), tabela por tipo (D2), resolução do broker (D4), `/me`, sessão, `clear()` em falha (D12); tipo desconhecido e `client_credentials` recusados com mensagem
-- [ ] 1.9 `Settings`: `AUTH_PROVIDERS_PATH`, `SEN_PROVIDER`, `GATEWAY_CLIENT_ID`, `MANAGER_PROXY_URL` (strip de aspas como as demais); `.sen.example` e `test_settings_login_vars.py`
-- [ ] 1.10 `application/models/session_view.py` (`login_document`, `whoami_document`: `provider`, `broker`, sem `profile`, schemas `v1`); CLI: `sen login --provider/-p`, painéis, URL de login no stderr, `sen whoami` com provedor e broker; a CLI só exibe os documentos (22/12: view, painéis e `whoami` feitos; faltam `--provider`, a URL no stderr e a pergunta "usar o provedor padrão?" quando o nomeado não é oferecido, só em texto interativo)
-- [ ] 1.11 Composition root: `build_login_service_factory` com os três adapters e o callback da URL
-- [ ] 1.12 Testes: escolha do provedor (padrão, nome, vazio, repetido, tipo desconhecido), URL de autorização e retorno (puro), `id_token` (iss, aud, azp, nonce, JSON fora do padrão, `exp` ignorado), adapter do navegador com servidor real em porta efêmera e IdP falso (`state` divergente, `error`, `issuer` divergente, tempo esgotado), `/me` (200, 401, 403, 5xx, fora do contrato), resolução e validação do broker (https, mesmo host, `MANAGER_PROXY_URL`), sessão apagada em falha, nenhum segredo em saída ou log, login e whoami nos três formatos
+- [x] 1.8 `LoginService.login(provider_name)`: valores pelo construtor (D15), resolução do nome (D1), tabela por tipo (D2), resolução do broker (D4), `/me`, sessão, `clear()` em falha (D12); tipo desconhecido e `client_credentials` recusados com mensagem
+- [x] 1.9 `Settings`: `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID`, `MANAGER_PROXY_URL` (sem `SEN_PROVIDER`, descartada em 22/12) (strip de aspas como as demais); `.sen.example` e `test_settings_login_vars.py`
+- [x] 1.10 `application/models/session_view.py` (`login_document`, `whoami_document`: `provider`, `broker`, sem `profile`, schemas `v1`); CLI: `sen login --provider/-p`, painéis, URL de login no stderr, `sen whoami` com provedor e broker; a CLI só exibe os documentos (22/12: `--provider`, URL no stderr e a pergunta "Usar o provedor padrão?" quando o nomeado não é oferecido, só em texto interativo)
+- [x] 1.11 Composition root: `build_login_service_factory` com os três adapters e o callback da URL
+- [x] 1.12 Testes: escolha do provedor (padrão, nome, vazio, repetido, tipo desconhecido), URL de autorização e retorno (puro), `id_token` (iss, aud, azp, nonce, JSON fora do padrão, `exp` ignorado), adapter do navegador com servidor real em porta efêmera e IdP falso (`state` divergente, `error`, `issuer` divergente, tempo esgotado), `/me` (200, 401, 403, 5xx, fora do contrato), resolução e validação do broker (https, mesmo host, `MANAGER_PROXY_URL`), sessão apagada em falha, nenhum segredo em saída ou log, login e whoami nos três formatos
 - [ ] 1.13 Teste na MAG: `sen login` com o Entra abre sessão; `sen whoami` mostra provedor e broker; URL colada à mão funciona quando o navegador não abre
 
 ## 2. Fase 2 — Comandos pelo broker
@@ -42,7 +42,7 @@
 - [ ] 4.1 `grant_client_credentials(provider, credential_b64)` no port e no adapter (Basic intacto, form com `provider`)
 - [ ] 4.2 `LoginService`: fluxo `gateway_app` com `SEN_CREDENTIALS` (ausente → `CredentialNotFoundError`, sem tocar na sessão); sessão sem refresh
 - [ ] 4.3 Testes: credencial ausente, Basic enviado intacto, corpo em form, `broker_url` da resposta apontando a rota `/app`, identidade da App pelo `/me`
-- [ ] 4.4 Teste na MAG: `SEN_PROVIDER` + `SEN_CREDENTIALS` da App abrem sessão; `sen list api` roda pela rota `/app`; token vencido pede `sen login`
+- [ ] 4.4 Teste na MAG: `sen login --provider <app>` + `SEN_CREDENTIALS` da App abrem sessão; `sen list api` roda pela rota `/app`; token vencido pede `sen login`
 
 ## 5. Fase 5 — Saída do login antigo
 
@@ -58,3 +58,8 @@
 - [ ] 6.2 `docs/auth/*` (status do módulo, divergências fechadas), `docs/features/sen-login.md`, `docs/comandos-cli.md` (`sen login`, `sen whoami`, decisões transversais), `README.md` (login por navegador, redirect no IdP, variáveis), `CHANGELOG.md`
 - [ ] 6.3 `docs/padroes-desenvolvimento.md` §4.1: prefixo `GATEWAY_` e `MANAGER_PROXY_URL`; regra dos modelos: camelCase é convenção própria dos modelos (não "espelho do JSON"), adapters traduzem o wire, `WireModel` do Manager é a exceção justificada pelo round-trip
 - [ ] 6.4 `openspec validate migrate-auth-to-sso-broker`; arquivar `add-sen-login-output-format` e `add-sen-whoami` antes deste
+
+## 7. Refactors após a autenticação (decididos em 22 e 23/12)
+
+- [ ] 7.1 Mover as views `validate`, `publish`, `completeness`, `deploy` e `sync` de `domain/models` para `application/models` (D13; decisão de 22/12)
+- [ ] 7.2 Tirar a dica de comando das exceções dos outros comandos (`sync_exceptions`, `validate_exceptions`, `listing_exceptions`, `completeness_exceptions`, `manager_failure_messages`) e dos services que restarem; a CLI acrescenta a dica por tipo de exceção, como no login (D17; padrões §5)

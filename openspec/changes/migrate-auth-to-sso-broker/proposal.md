@@ -10,7 +10,7 @@ O lado do Manager mudou. O contrato rev3 da Auth API (399) e do broker (409), fe
 
 ## What Changes
 
-- **`sen login` por provedor.** A lista vem da Auth API: `sen login` pede `GET /providers?default=true`; `sen login --provider X` (ou `SEN_PROVIDER`) pede `?name=X`. O `type` do provedor escolhe o fluxo:
+- **`sen login` por provedor.** A lista vem da Auth API: `sen login` pede `GET /providers?default=true`; `sen login --provider X` pede `?name=X`. O `type` do provedor escolhe o fluxo:
   - `browser`: login no navegador (authorization code + PKCE S256, `state` e `nonce`, retorno em `http://127.0.0.1:<porta livre>`); o código é trocado pela Auth API; o `id_token`, quando vem, é conferido;
   - `gateway_app`: `SEN_CREDENTIALS` (Basic da App do gateway) vai intacta à Auth API, em form com `provider`;
   - qualquer outro `type`: recusado com mensagem clara.
@@ -22,7 +22,7 @@ O lado do Manager mudou. O contrato rev3 da Auth API (399) e do broker (409), fe
 - **Login malsucedido** apaga a sessão anterior (pendência de 13/11).
 - **`sen login` e `sen whoami`** mostram o provedor e o broker. Os documentos `apiops.sen-login/v1` e `apiops.sen-whoami/v1` perdem `profile`, ganham `provider` e `broker` e passam a ser montados no domínio, como os dos outros comandos.
 - **Configuração nos serviços novos** chega por valores no construtor; `Settings` fica no composition root.
-- **Configuração.** Entram `AUTH_PROVIDERS_PATH`, `SEN_PROVIDER`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`, todas opcionais. Sai `AUTH_VALIDATE_PATH`. `SEN_CREDENTIALS` passa a ser exigida só no fluxo `gateway_app`.
+- **Configuração.** Entram `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`, todas opcionais. Sai `AUTH_VALIDATE_PATH`. `SEN_CREDENTIALS` passa a ser exigida só no fluxo `gateway_app`.
 - **BREAKING:** saem o login por credencial com `extra_info`, o perfil `super-admin`, a rota `/validation` e o guard local. Ambiente cuja Auth API não publica `/providers` (hoje o ECAD) não faz login nesta versão; ele continua com a versão já instalada até a Auth API dele acompanhar o contrato.
 
 ## Capabilities

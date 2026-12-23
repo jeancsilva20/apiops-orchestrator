@@ -46,15 +46,15 @@ O `sen` nunca recebe a lista inteira nem filtra localmente. `sen login` pede `GE
 | mais de um item | erro de protocolo (a Auth API deveria ter filtrado) |
 | item de tipo desconhecido | "Esta versão do `sen` não suporta o provedor 'X' (tipo 'Y')." |
 
-Nome do provedor: parâmetro do caso de uso (`LoginService.login(provider_name=None)`) > `default_provider` recebido no construtor (o composition root passa `settings.SEN_PROVIDER`) > padrão da Auth API. A CLI passa o `--provider`; a esteira configura `SEN_PROVIDER`.
+Nome do provedor: parâmetro do caso de uso (`LoginService.login(provider_name=None)`) > padrão da Auth API. A CLI passa o `--provider`; a esteira também, na linha de comando. Não há variável de ambiente para o provedor (`SEN_PROVIDER` foi descartada em 22/12): o provedor vem sempre do `/providers`.
 
-Provedor nomeado e não oferecido (decidido em 22/12): o serviço devolve o erro tipado e só a CLI, em modo texto com terminal interativo, pergunta "Usar o provedor padrão? [s/N]" e, com sim, chama o caso de uso de novo sem nome. Em `-o json`/`-o yaml` ou sem terminal (esteira) é erro com código de saída: `SEN_PROVIDER` errado não pode cair em outro provedor sem ninguém ver.
+Provedor nomeado e não oferecido (decidido em 22/12): o serviço devolve o erro tipado e só a CLI, em modo texto com terminal interativo, pergunta "Usar o provedor padrão? [s/N]" e, com sim, chama o caso de uso de novo sem nome. Em `-o json`/`-o yaml` ou sem terminal (esteira) é erro com código de saída: um `--provider` errado na esteira não pode cair em outro provedor sem ninguém ver.
 
 **Alternativa descartada:** baixar a lista inteira e escolher localmente, como a `feat/oidc-login`. Duplica no cliente uma regra que a API já tem, e um item não-`browser` na lista derrubava o login inteiro.
 
 ### D2 — O `type` do provedor escolhe o fluxo; a credencial não
 
-`browser` abre o navegador; `gateway_app` usa a credencial (`credential_b64`, que o composition root lê de `SEN_CREDENTIALS`). A presença da credencial não escolhe nada: com provedor `browser` ela é ignorada; com `gateway_app` e credencial ausente, erro de credencial não encontrada antes de qualquer rede além do `/providers`. Isso torna o comportamento determinístico para a esteira (`SEN_PROVIDER` + `SEN_CREDENTIALS`) e para o dev (`sen login` e pronto).
+`browser` abre o navegador; `gateway_app` usa a credencial (`credential_b64`, que o composition root lê de `SEN_CREDENTIALS`). A presença da credencial não escolhe nada: com provedor `browser` ela é ignorada; com `gateway_app` e credencial ausente, erro de credencial não encontrada antes de qualquer rede além do `/providers`. Isso torna o comportamento determinístico para a esteira (`sen login --provider <app>` + `SEN_CREDENTIALS`) e para o dev (`sen login` e pronto).
 
 No código o fluxo é uma tabela `ProviderType → método` dentro do `LoginService`; cada método devolve um `IssuedToken`. Dois métodos privados bastam; classes de estratégia entram só se aparecer um terceiro tipo.
 
@@ -130,7 +130,7 @@ Os modelos repetiam a regra de texto obrigatório e o mascaramento de segredos n
 
 `adapters/outbound/oidc/browser_authorization_adapter.py` implementa `BrowserAuthorizationPort.authorize(provider) -> AuthorizationCodeGrant(code, code_verifier, redirect_uri, nonce)`: lê o well-known **direto no IdP** e recusa se o `issuer` não for idêntico ao do provedor; sobe o servidor de retorno em `127.0.0.1` numa porta efêmera; abre o navegador (no WSL sem `xdg-open`, pelo PowerShell do Windows); aceita só a primeira resposta com `code` ou `error`, confere `Host` e `state`, responde uma página curta e fecha; tempo limite de 300 s. Recebe pelo construtor um `on_authorization_url: Callable[[str], None]`, que o composition root liga à CLI (URL no stderr, para colar se o navegador não abrir). Nada de código, verifier, nonce ou URL de autorização nos logs.
 
-Sinais: `AuthorizationRejectedError` com `reason` em `AuthorizationRefusal` (IdP devolveu `error`, `state` divergente, retorno sem `code` nem `error`, `issuer` divergente) e `AuthorizationUnavailableError` (well-known inalcançável, tempo esgotado, porta indisponível).
+Sinais: `AuthorizationRejectedError` com `reason` em `AuthorizationRefusal` (IdP devolveu `error`, `state` divergente, retorno sem `code` nem `error`, `issuer` divergente) e `AuthorizationUnavailableError` com `reason` em `AuthorizationUnavailability` (`discovery`: well-known inalcançável ou fora do formato; `port`: porta local indisponível; `timeout`: tempo esgotado; `provider`: provedor que não usa navegador), para o `LoginService` dizer à pessoa o que aconteceu sem repetir texto do adapter (decidido em 22/12).
 
 ### D11 — Login da App: Basic intacto, form, resposta igual à de qualquer provedor
 
@@ -148,7 +148,7 @@ Os dois documentos passam a ser montados na aplicação (`application/models/ses
 
 ### D14 — Nomes de configuração iguais aos da `feat/oidc-login`
 
-`AUTH_PROVIDERS_PATH`, `SEN_PROVIDER`, `MANAGER_PROXY_URL` e `GATEWAY_CLIENT_ID`: o README daquela branch já circulou com a MAG e os nomes seguem §4.1 dos padrões (`AUTH_` para a API de auth, `SEN_` para a credencial). Sem `AUTH_PROVIDERS_PATH`, o path do `/providers` é o `AUTH_LOGIN_PATH` sem o sufixo `/oauth2/token` mais `/providers`; se o `AUTH_LOGIN_PATH` não terminar em `/oauth2/token`, o override é obrigatório e a ausência é erro antes da rede. `AUTH_VALIDATE_PATH` sai do `Settings`, do `.sen.example` e dos testes de contrato.
+`AUTH_PROVIDERS_PATH`, `MANAGER_PROXY_URL` e `GATEWAY_CLIENT_ID`: o README daquela branch já circulou com a MAG e os nomes seguem §4.1 dos padrões (`AUTH_` para a API de auth, `SEN_` para a credencial). `SEN_PROVIDER` daquela branch não entra (22/12): o provedor é sempre o padrão do `/providers` ou o `--provider` da linha de comando. Sem `AUTH_PROVIDERS_PATH`, o path do `/providers` é o `AUTH_LOGIN_PATH` sem o sufixo `/oauth2/token` mais `/providers`; se o `AUTH_LOGIN_PATH` não terminar em `/oauth2/token`, o override é obrigatório e a ausência é erro antes da rede. `AUTH_VALIDATE_PATH` sai do `Settings`, do `.sen.example` e dos testes de contrato.
 
 ### D15 — O que mantém os casos de uso longe da CLI
 
@@ -170,10 +170,14 @@ Os dois documentos passam a ser montados na aplicação (`application/models/ses
 | 1 | provedores, navegador, `/me`, sessão nova, `sen login --provider`, painel e documento | `sen login` na MAG com o Entra abre sessão; `sen whoami` mostra |
 | 2 | `PlatformAccessResolver`, adapters pelo broker, `client_id`, envelope de erro, saída do guard; change dependente `delegate-api-visibility-to-broker` | `sen list api`, `completeness`, `validate` passam pelo broker na MAG |
 | 3 | renovação | sessão de navegador vencida é renovada sem `sen login` |
-| 4 | login da App | `SEN_PROVIDER` + `SEN_CREDENTIALS` da App abrem sessão e os comandos rodam |
+| 4 | login da App | `sen login --provider <app>` + `SEN_CREDENTIALS` da App abrem sessão e os comandos rodam |
 | 5 | saída do login antigo, `.sen` dos clientes, docs, ADR | suíte sem referência a `super-admin`, `extra_info`, `/validation` |
 
 Na fase 1 o `LoginSession` é trocado no lugar, sem preservar o formato antigo (decidido em 21/12): o login antigo sai junto com ele, e quem ainda lê perfil, escopo ou `adminAccessToken` da sessão (`AdminTokenProvider`, guard local, documentos do login e do whoami, `ApiAccessGuard`, `ApiListingService`) é adaptado ou removido ao longo das fases 1 e 2. Entre as fases 1 e 2 a branch tem um login e os comandos pela plataforma só voltam com o `PlatformAccessResolver`.
+
+### D17 — Texto da falha na exceção, dica de comando no ponto de entrada
+
+Cada falha do login é uma subclasse em `application/exceptions/login_exceptions.py` que monta o próprio texto PT-BR a partir de argumentos semânticos (`ProviderNotOfferedError(name)`, `UnsupportedProviderError(name, type)`, `BrowserAuthorizationUnavailableError(reason)`, `LoginRefusedError(description)`); as categorias (`AuthenticationRejectedError`, `AuthenticationUnavailableError`, `LoginProtocolError`, `SessionPersistenceError`) seguem como superclasses com o `exit_code`. O `LoginService` só escolhe a exceção: não tem constante de texto. O texto diz o fato e não cita comando nem componente interno, porque a mesma application serve a CLI e uma interface REST; a dica do que rodar ("Tente `sen login` novamente.", "Escolha um com `sen login --provider <nome>`.", "Rode `sen login` sem `--provider` para usar o provedor padrão.") é da CLI, que a acrescenta por tipo de exceção ao imprimir. A mensagem de `AuthEndpointNotConfiguredError` no adapter passa a ser interna (inglês); a application monta o texto a partir de `missing_keys`. Decidido em 23/12 a partir do precedente de `manager_failure_messages.py`; as exceções dos outros comandos seguem o hábito antigo até a fase 7.
 
 ## Pontos decididos em 18/12
 

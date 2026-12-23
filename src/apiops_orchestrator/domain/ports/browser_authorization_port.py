@@ -35,8 +35,25 @@ class AuthorizationRejectedError(BrowserAuthorizationError):
         super().__init__(f"Browser authorization rejected ({reason.value})")
 
 
+class AuthorizationUnavailability(str, Enum):
+    """Why the browser flow could not run."""
+
+    DISCOVERY = "discovery"
+    """The IdP discovery document is unreachable or outside the expected shape."""
+    PORT = "port"
+    """No loopback port could be opened for the callback."""
+    TIMEOUT = "timeout"
+    """The person did not finish in the browser in time."""
+    PROVIDER = "provider"
+    """The provider does not use the browser."""
+
+
 class AuthorizationUnavailableError(BrowserAuthorizationError):
-    """The flow could not run: discovery unreachable, no loopback port, or the person did not finish in time."""
+    """The flow could not run; `reason` says why."""
+
+    def __init__(self, reason: AuthorizationUnavailability) -> None:
+        self.reason = reason
+        super().__init__(f"Browser authorization unavailable ({reason.value})")
 
 
 class BrowserAuthorizationPort(ABC):

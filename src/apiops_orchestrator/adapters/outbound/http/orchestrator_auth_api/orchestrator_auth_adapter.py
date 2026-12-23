@@ -47,12 +47,12 @@ def build_login_url(auth_host: Optional[str], login_path: Optional[str]) -> str:
     if not (auth_host or "").strip():
         raise AuthEndpointNotConfiguredError(
             missing_keys=["AUTH_HOST"],
-            message="Endpoint de autenticação não configurado: defina AUTH_HOST.",
+            message="Auth host not configured: AUTH_HOST missing.",
         )
     if not (login_path or "").strip():
         raise AuthEndpointNotConfiguredError(
             missing_keys=["AUTH_LOGIN_PATH"],
-            message="Path de autenticação não configurado: defina AUTH_LOGIN_PATH.",
+            message="Token path not configured: AUTH_LOGIN_PATH missing.",
         )
     return _join(str(auth_host), str(login_path))
 
@@ -69,8 +69,8 @@ def build_providers_url(
         raise AuthEndpointNotConfiguredError(
             missing_keys=["AUTH_PROVIDERS_PATH"],
             message=(
-                "Rota de provedores não configurada: AUTH_LOGIN_PATH não termina em "
-                f"{TOKEN_SUFFIX}; defina AUTH_PROVIDERS_PATH."
+                f"Providers path not configured: AUTH_LOGIN_PATH does not end in {TOKEN_SUFFIX} "
+                "and AUTH_PROVIDERS_PATH is missing."
             ),
         )
     return _join(str(auth_host), trimmed[: -len(TOKEN_SUFFIX)] + PROVIDERS_SUFFIX)

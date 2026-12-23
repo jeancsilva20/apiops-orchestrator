@@ -10,11 +10,26 @@
 # O arquivo .sen JAMAIS é versionado (see .gitignore) — este gabarito sim.
 # ============================================================================
 
-# Credencial única do `sen login`: APENAS o blob Base64(client_id:secret), sem prefixo "Basic".
+# Orchestrator Auth API. No pacote de entrega, este bloco vem de scripts/clients/<cliente>.sen.
+AUTH_HOST="https://<host-do-ambiente>"
+AUTH_LOGIN_PATH="/orq-auth/v1/oauth2/token"
+# Rota do `GET /providers`. Opcional: sem ela, deriva de AUTH_LOGIN_PATH trocando
+# `/oauth2/token` por `/providers`.
+AUTH_PROVIDERS_PATH=""
+
+# `client_id` da App do canal (CLI ou esteira) no gateway, enviado no header
+# `client_id` à Auth API e ao broker do Manager. Não é segredo.
+GATEWAY_CLIENT_ID=""
+
+# Credencial da App do gateway: APENAS o blob Base64(client_id:secret), sem prefixo "Basic".
+# Só é usada com um provedor do tipo `gateway_app` (esteira, `sen login --provider <app>`);
+# o login pelo navegador a ignora.
 # Geração (Linux):   printf '%s:%s' "<client_id>" "<client_secret>" | base64
 # Geração (Windows): [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("<client_id>:<client_secret>"))
 SEN_CREDENTIALS=""
 
-# Orchestrator Auth API. No pacote de entrega, este bloco vem de scripts/clients/<cliente>.sen.
-AUTH_HOST="https://<host-do-ambiente>"
-AUTH_LOGIN_PATH="/orq-auth/v1/oauth2/token"
+# Reserva: endereço https do broker do Manager, usado só quando o login não informa um.
+MANAGER_PROXY_URL=""
+
+# Login pelo navegador: o provedor de identidade precisa aceitar o redirect
+# http://127.0.0.1 (porta dinâmica) para a App do canal.

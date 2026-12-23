@@ -38,15 +38,30 @@ class Settings(BaseSettings):
     # Manager de produção: default para o executável do dev, que não recebe `.env`.
     HOST: str = "https://platform-production.sensedia.com"
 
-    # Auth da CLI (sen login) — obrigatórias, sem fallback/default
-    SEN_CREDENTIALS: str | None = None
+    # Auth API (sen login): host e rota de token obrigatórios, sem fallback.
     AUTH_HOST: str
     AUTH_LOGIN_PATH: str
+    # Rota do `GET /providers`; ausente, deriva de AUTH_LOGIN_PATH sem `/oauth2/token`.
+    AUTH_PROVIDERS_PATH: str | None = None
 
-    # Rota de validação do accessToken do `.sen_session`: default = AUTH_LOGIN_PATH
-    # + `/validation` (espelho do namespace do orq-auth). Override total aqui,
-    # definindo AUTH_VALIDATE_PATH com o path absoluto (ex.: /cli-2/.../validation).
-    AUTH_VALIDATE_PATH: str | None = None
+    # Credencial da App do gateway (provedor `gateway_app`): Base64(client_id:secret).
+    SEN_CREDENTIALS: str | None = None
+
+    # `client_id` da App do canal (CLI, esteira), enviado no header `client_id`
+    # à Auth API e ao broker. Não é segredo.
+    GATEWAY_CLIENT_ID: str | None = None
+    # Reserva: broker usado quando nem o token nem o provedor informam um.
+    MANAGER_PROXY_URL: str | None = None
+
+    @field_validator(
+        "AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "GATEWAY_CLIENT_ID", "MANAGER_PROXY_URL", mode="before"
+    )
+    @classmethod
+    def _blank_is_absent(cls, value: Any) -> Any:
+        """Treats an empty or blank value as not configured."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     # --- Modo de execução e alvos (V-11 binding, V-24, D-12) -----------------
     # `local`    → CLI na máquina do dev; a régua vem de `spec.template` no

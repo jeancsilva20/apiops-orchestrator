@@ -13,7 +13,9 @@ REQUIRED_VARS = [
 
 OPTIONAL_VARS = [
     "SEN_CREDENTIALS",
-    "AUTH_VALIDATE_PATH",
+    "AUTH_PROVIDERS_PATH",
+    "GATEWAY_CLIENT_ID",
+    "MANAGER_PROXY_URL",
 ]
 
 
@@ -287,3 +289,31 @@ def test_target_environment_id_nao_numerico_falha_na_carga(monkeypatch):
 
     with pytest.raises(pydantic.ValidationError):
         Settings()
+
+
+@pytest.mark.parametrize("name", ["AUTH_PROVIDERS_PATH", "SEN_CREDENTIALS", "GATEWAY_CLIENT_ID", "MANAGER_PROXY_URL"])
+def test_blank_optional_login_settings_read_as_absent(monkeypatch, name):
+    _seed_required(monkeypatch)
+    monkeypatch.setenv(name, "   ")
+
+    assert getattr(Settings(), name) is None
+
+
+def test_optional_login_settings_are_stripped(monkeypatch):
+    _seed_required(monkeypatch)
+    monkeypatch.setenv("AUTH_PROVIDERS_PATH", " /cli-2/orq-auth/v1/providers ")
+    monkeypatch.setenv("GATEWAY_CLIENT_ID", " cli-channel ")
+    monkeypatch.setenv("MANAGER_PROXY_URL", " https://gw.example.com/broker ")
+
+    settings = Settings()
+
+    assert settings.AUTH_PROVIDERS_PATH == "/cli-2/orq-auth/v1/providers"
+    assert settings.GATEWAY_CLIENT_ID == "cli-channel"
+    assert settings.MANAGER_PROXY_URL == "https://gw.example.com/broker"
+
+
+def test_auth_validate_path_is_gone(monkeypatch):
+    _seed_required(monkeypatch)
+    monkeypatch.setenv("AUTH_VALIDATE_PATH", "/cli-2/orq-auth/v1/validation")
+
+    assert not hasattr(Settings(), "AUTH_VALIDATE_PATH")

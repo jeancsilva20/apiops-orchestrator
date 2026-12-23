@@ -2,16 +2,16 @@
 
 ### Requirement: Escolha do provedor de login
 
-O caso de uso de login SHALL obter o provedor na Orchestrator Auth API (`GET {base}/providers`), sem provedor embutido no código e sem filtrar a lista localmente: sem nome, `?default=true`; com nome, `?name=<nome>`. A precedência do nome SHALL ser: parâmetro do caso de uso (a CLI passa `--provider`) > `SEN_PROVIDER` > padrão da Auth API. A resposta MUST trazer exatamente um provedor, de tipo `browser` ou `gateway_app`.
+O caso de uso de login SHALL obter o provedor na Orchestrator Auth API (`GET {base}/providers`), sem provedor embutido no código e sem filtrar a lista localmente: sem nome, `?default=true`; com nome, `?name=<nome>`. A precedência do nome SHALL ser: parâmetro do caso de uso (a CLI passa `--provider`) > padrão da Auth API. A resposta MUST trazer exatamente um provedor, de tipo `browser` ou `gateway_app`.
 
 #### Scenario: Provedor padrão
 
-- **WHEN** o usuário executa `sen login` sem `--provider` e sem `SEN_PROVIDER`
+- **WHEN** o usuário executa `sen login` sem `--provider`
 - **THEN** o `sen` consulta `GET {base}/providers?default=true` e segue com o único provedor devolvido, pelo fluxo do seu `type`
 
 #### Scenario: Provedor pelo nome
 
-- **WHEN** o usuário executa `sen login --provider corp`, ou `SEN_PROVIDER=corp` está definido
+- **WHEN** o usuário executa `sen login --provider corp`
 - **THEN** o `sen` consulta `GET {base}/providers?name=corp` e segue com o provedor devolvido
 
 #### Scenario: Sem provedor padrão
@@ -394,7 +394,7 @@ O `sen login` SHALL seguir os padrões atuais da aplicação: tratamento de requ
 
 ### Requirement: Arquivo `.sen` como configuração da CLI
 
-A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localizado no **diretório do pacote** (`PACKAGE_ROOT`), como arquivo de configuração do executável. O bloco de autenticação SHALL ser composto por `AUTH_HOST` e `AUTH_LOGIN_PATH` (obrigatórias, sem default ou fallback em código) e pelas opcionais `SEN_CREDENTIALS` (exigida só no fluxo `gateway_app`), `SEN_PROVIDER`, `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`. Chaves desconhecidas SHALL ser ignoradas. A precedência SHALL ser: **variáveis de processo > `.sen` > `.env` da raiz do projeto**. A aplicação SHALL fornecer gabarito versionado `.sen.example` com comentários de uso e nenhum valor real; o `.sen` em si SHALL estar excluído do versionamento.
+A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localizado no **diretório do pacote** (`PACKAGE_ROOT`), como arquivo de configuração do executável. O bloco de autenticação SHALL ser composto por `AUTH_HOST` e `AUTH_LOGIN_PATH` (obrigatórias, sem default ou fallback em código) e pelas opcionais `SEN_CREDENTIALS` (exigida só no fluxo `gateway_app`), `AUTH_PROVIDERS_PATH`, `GATEWAY_CLIENT_ID` e `MANAGER_PROXY_URL`. Chaves desconhecidas SHALL ser ignoradas. A precedência SHALL ser: **variáveis de processo > `.sen` > `.env` da raiz do projeto**. A aplicação SHALL fornecer gabarito versionado `.sen.example` com comentários de uso e nenhum valor real; o `.sen` em si SHALL estar excluído do versionamento.
 
 #### Scenario: Carga apenas com `.sen`
 
@@ -408,7 +408,7 @@ A aplicação SHALL reconhecer um arquivo **`.sen`** na sintaxe dotenv, localiza
 
 #### Scenario: Esteira com App
 
-- **WHEN** o processo tem `AUTH_HOST`, `AUTH_LOGIN_PATH`, `SEN_PROVIDER` (um provedor `gateway_app`) e `SEN_CREDENTIALS`, sem `.sen`
+- **WHEN** o processo tem `AUTH_HOST`, `AUTH_LOGIN_PATH` e `SEN_CREDENTIALS`, sem `.sen`, e a esteira executa `sen login --provider <app>` (um provedor `gateway_app`)
 - **THEN** `sen login` conclui pela App, sem navegador
 
 #### Scenario: Bloco de credenciais incompleto no `.sen`

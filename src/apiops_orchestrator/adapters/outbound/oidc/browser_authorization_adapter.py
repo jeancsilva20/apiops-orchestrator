@@ -25,6 +25,7 @@ from apiops_orchestrator.domain.models.token_grant_model import AuthorizationCod
 from apiops_orchestrator.domain.ports.browser_authorization_port import (
     AuthorizationRefusal,
     AuthorizationRejectedError,
+    AuthorizationUnavailability,
     AuthorizationUnavailableError,
     BrowserAuthorizationPort,
 )
@@ -87,7 +88,7 @@ class _CallbackServer:
         try:
             self._server = HTTPServer((LOOPBACK_HOST, 0), self._handler())
         except OSError as exc:
-            raise AuthorizationUnavailableError("No loopback port available for the login callback") from exc
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.PORT) from exc
         self.port = self._server.server_address[1]
         self.redirect_uri = f"http://{LOOPBACK_HOST}:{self.port}{CALLBACK_PATH}"
         self._thread = threading.Thread(
@@ -105,7 +106,7 @@ class _CallbackServer:
 
     def wait(self) -> AuthorizationCodeCallback:
         if not self._done.wait(self.timeout_seconds) or self.result is None:
-            raise AuthorizationUnavailableError("Timed out waiting for the browser callback")
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.TIMEOUT)
         return self.result
 
     def _handler(self) -> Type[BaseHTTPRequestHandler]:
@@ -169,7 +170,7 @@ class BrowserAuthorizationAdapter(BrowserAuthorizationPort):
 
     def authorize(self, provider: AuthProvider) -> AuthorizationCodeGrant:
         if provider.supported_type is not ProviderType.BROWSER:
-            raise AuthorizationUnavailableError("The chosen provider does not use the browser")
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.PROVIDER)
         authorization_endpoint = self._authorization_endpoint(provider)
         with _CallbackServer(self.timeout_seconds) as server:
             request = build_authorization_request(
@@ -202,15 +203,15 @@ class BrowserAuthorizationAdapter(BrowserAuthorizationPort):
             )
         except (HttpClientError, RequestException) as exc:
             logger.info("auth.browser.discovery_unavailable")
-            raise AuthorizationUnavailableError("Identity provider discovery document unreachable") from exc
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.DISCOVERY) from exc
         if not isinstance(document, dict):
-            raise AuthorizationUnavailableError("Identity provider discovery document is not an object")
+            logger.info("auth.browser.discovery_invalid")
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.DISCOVERY)
         if document.get("issuer") != provider.issuer:
             logger.info("auth.browser.rejected reason=issuer")
             raise AuthorizationRejectedError(AuthorizationRefusal.ISSUER)
         endpoint = document.get("authorization_endpoint")
         if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
-            raise AuthorizationUnavailableError(
-                "Identity provider discovery document has no https authorization endpoint"
-            )
+            logger.info("auth.browser.discovery_invalid")
+            raise AuthorizationUnavailableError(AuthorizationUnavailability.DISCOVERY)
         return endpoint

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 import typer
-from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple, Type, cast
 from rich import print as rprint
 from rich import box
 from rich import get_console
@@ -36,7 +36,14 @@ from apiops_orchestrator.application.models.session_view import (
     whoami_document,
 )
 from apiops_orchestrator.domain.models.login_session_model import LoginSession
-from apiops_orchestrator.application.exceptions.login_exceptions import LoginError
+from apiops_orchestrator.application.exceptions.login_exceptions import (
+    CallbackMismatchError,
+    IdTokenMismatchError,
+    LoginError,
+    NoDefaultProviderError,
+    ProviderNotOfferedError,
+    UnexpectedResponseError,
+)
 from apiops_orchestrator.application.exceptions.completeness_exceptions import (
     CompletenessError,
 )
@@ -281,40 +288,111 @@ def _exit_on_unexpected(exc: Exception, command: str, exit_code: int = 1) -> NoR
     raise typer.Exit(code=exit_code)
 
 
-def _run_with_feedback(work: Callable[[], Any], label: str, narrate: bool = True):
-    """Runs `work` with a spinner only when stdout is a terminal.
+class _WaitingFeedback:
+    """Spinner shown while a command waits, only when stdout is a terminal.
 
     In non-interactive stdout (CI runner, redirected output, docker logs),
     Rich's Live turns each animation frame into plain new lines polluting
-    machine-readable output, so we fall back to a single dim status line.
+    machine-readable output, so a single dim status line is printed instead.
 
     With `narrate=False` (`-o json`/`-o yaml`) there is no feedback at all: stdout
     carries only the document the pipeline will parse.
     """
-    if not narrate:
-        return work()
-    if not get_console().is_terminal:
-        rprint(f"[dim]{label}[/dim]")
+
+    def __init__(self, label: str, narrate: bool = True) -> None:
+        self.label = label
+        self.narrate = narrate
+        self._live: Optional[Live] = None
+
+    def __enter__(self) -> "_WaitingFeedback":
+        if not self.narrate:
+            return self
+        if not get_console().is_terminal:
+            rprint(f"[dim]{self.label}[/dim]")
+            return self
+        self._start()
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self._stop()
+
+    def announce(self, text: str, label: Optional[str] = None) -> None:
+        """Prints `text` on stderr; the spinner, when shown, pauses and resumes with `label`."""
+        shown = self._live is not None
+        self._stop()
+        _stderr_console().print(text, markup=False, highlight=False)
+        if label:
+            self.label = label
+        if shown:
+            self._start()
+
+    def _start(self) -> None:
+        self._live = Live(
+            Align.center(_LoadingBar(self.label)),
+            console=get_console(),
+            refresh_per_second=10,
+            transient=True,
+        )
+        self._live.start()
+
+    def _stop(self) -> None:
+        if self._live is not None:
+            self._live.stop()
+            self._live = None
+
+
+def _run_with_feedback(work: Callable[[], Any], label: str, narrate: bool = True):
+    """Runs `work` with the waiting feedback."""
+    with _WaitingFeedback(label, narrate):
         return work()
 
-    live = Live(
-        Align.center(_LoadingBar(label)),
-        console=get_console(),
-        refresh_per_second=10,
-        transient=True,
-    )
-    live.start()
-    try:
-        return work()
-    finally:
-        live.stop()
+
+AUTHORIZATION_URL_HINT = "Abra esta URL no navegador se ele não abrir sozinho:"
+BROWSER_WAIT_LABEL = "Aguardando o login no navegador..."
 
 
-def _authenticate_with_feedback(service_builder: Callable[[], Any], narrate: bool = True):
-    """Runs the login flow with the shared waiting feedback."""
-    return _run_with_feedback(
-        lambda: service_builder().login(), label="Autenticando...", narrate=narrate
-    )
+def _login_with_feedback(
+    service_factory: Callable[..., Any], provider_name: Optional[str], narrate: bool = True
+):
+    """Runs the login flow with the waiting feedback; the authorization URL goes to stderr."""
+    with _WaitingFeedback("Autenticando...", narrate) as feedback:
+
+        def on_authorization_url(url: str) -> None:
+            feedback.announce(f"{AUTHORIZATION_URL_HINT}\n{url}", label=BROWSER_WAIT_LABEL)
+
+        service = service_factory(on_authorization_url=on_authorization_url)
+        return service.login(provider_name=provider_name)
+
+
+def _interactive() -> bool:
+    """True when a person can answer a question: terminal on both stdout and stdin."""
+    return get_console().is_terminal and sys.stdin.isatty()
+
+
+def _confirm_default_provider() -> bool:
+    answer = typer.prompt("Usar o provedor padrão? [s/N]", default="", show_default=False)
+    return answer.strip().lower() in ("s", "sim", "y", "yes")
+
+
+RETRY_LOGIN_HINT = "Tente `sen login` novamente."
+LOGIN_HINTS: Tuple[Tuple[Type[LoginError], str], ...] = (
+    (NoDefaultProviderError, "Escolha um com `sen login --provider <nome>`."),
+    (ProviderNotOfferedError, "Rode `sen login` sem `--provider` para usar o provedor padrão."),
+    (UnexpectedResponseError, RETRY_LOGIN_HINT),
+    (IdTokenMismatchError, RETRY_LOGIN_HINT),
+    (CallbackMismatchError, RETRY_LOGIN_HINT),
+)
+
+
+def _login_hint(exc: LoginError) -> Optional[str]:
+    """The command to run next, by failure type; the use case's text names none."""
+    return next((hint for kind, hint in LOGIN_HINTS if isinstance(exc, kind)), None)
+
+
+def _exit_on_login_error(exc: LoginError, with_hint: bool = True) -> NoReturn:
+    hint = _login_hint(exc) if with_hint else None
+    _print_error(f"{exc.message} {hint}" if hint else exc.message, label="Erro de login:")
+    raise typer.Exit(code=exc.exit_code)
 
 
 def _user_label(session: LoginSession) -> str:
@@ -337,33 +415,43 @@ def _login_rows(session: LoginSession) -> list:
 @sen_app.command("login")
 def login(
     ctx: typer.Context,
+    provider: Optional[str] = typer.Option(
+        None,
+        "--provider",
+        "-p",
+        help="Nome do provedor de login publicado pelo Manager; sem ele, o provedor padrão.",
+    ),
     output: OutputFormat = typer.Option(
         OutputFormat.TEXT, "--output", "-o", help="Formato da saída (text, json, yaml)."
     ),
 ):
     """
-    Autentica na Orchestrator Auth API e guarda a sessão local.
-    Requer a variável SEN_CREDENTIALS (Base64 de client_id:secret).
+    Autentica pelo provedor de login do Manager e guarda a sessão local.
+    No login pelo navegador, a URL de autorização também é impressa no stderr.
     """
     structured = output is not OutputFormat.TEXT
-    try:
-        login_service_factory = (ctx.obj or {}).get("login_service_factory")
-        if not callable(login_service_factory):
-            rprint(
-                "[bold red]Erro:[/bold red] Serviço de login indisponível no contexto."
-            )
-            raise typer.Exit(code=1)
+    login_service_factory = (ctx.obj or {}).get("login_service_factory")
+    if not callable(login_service_factory):
+        rprint("[bold red]Erro:[/bold red] Serviço de login indisponível no contexto.")
+        raise typer.Exit(code=1)
+    factory = cast(Callable[..., Any], login_service_factory)
 
-        if not structured:
-            print_welcome()
-        session = _authenticate_with_feedback(
-            cast(Callable[[], Any], login_service_factory), narrate=not structured
-        )
+    if not structured:
+        print_welcome()
+    try:
+        session = _login_with_feedback(factory, provider, narrate=not structured)
+    except ProviderNotOfferedError as e:
+        if structured or not _interactive():
+            _exit_on_login_error(e)
+        rprint(f"[yellow]{_literal(e.message)}[/yellow]")
+        if not _confirm_default_provider():
+            _exit_on_login_error(e, with_hint=False)
+        try:
+            session = _login_with_feedback(factory, None, narrate=True)
+        except LoginError as retry_error:
+            _exit_on_login_error(retry_error)
     except LoginError as e:
-        _print_error(e.message, label="Erro de login:")
-        raise typer.Exit(code=e.exit_code)
-    except typer.Exit as e:
-        raise e
+        _exit_on_login_error(e)
 
     if structured:
         display_output(login_document(session), output_format=output)

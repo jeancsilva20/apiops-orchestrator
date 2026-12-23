@@ -2,6 +2,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Callable, Optional
 
 import pydantic
 import typer
@@ -17,6 +18,12 @@ from apiops_orchestrator.adapters.outbound.http.governance_api.governance_api_ad
 )
 from apiops_orchestrator.adapters.outbound.http.manager_api.manager_api_adapter import (
     ManagerApiAdapter,
+)
+from apiops_orchestrator.adapters.outbound.http.manager_broker.user_identity_adapter import (
+    UserIdentityAdapter,
+)
+from apiops_orchestrator.adapters.outbound.oidc.browser_authorization_adapter import (
+    BrowserAuthorizationAdapter,
 )
 from apiops_orchestrator.adapters.outbound.http.orchestrator_auth_api.orchestrator_auth_adapter import (
     OrchestratorAuthAdapter,
@@ -132,13 +139,34 @@ def build_session_store_factory():
     return factory
 
 
+def _discard_authorization_url(url: str) -> None:
+    """Default of the browser adapter when the entry point does not show the URL."""
+
+
 def build_login_service_factory():
-    def factory() -> LoginService:
+    """Factory of `LoginService`: Auth API, browser and broker adapters plus the session store.
+
+    `on_authorization_url` is the entry point's hook for the browser flow; the
+    CLI passes the one that prints the URL on stderr.
+    """
+
+    def factory(on_authorization_url: Optional[Callable[[str], None]] = None) -> LoginService:
         settings = _load_settings()
         return LoginService(
-            auth_adapter=OrchestratorAuthAdapter(settings=settings, max_retries=3),
+            auth=OrchestratorAuthAdapter(
+                auth_host=settings.AUTH_HOST,
+                login_path=settings.AUTH_LOGIN_PATH,
+                providers_path=settings.AUTH_PROVIDERS_PATH,
+                consumer_client_id=settings.GATEWAY_CLIENT_ID,
+                max_retries=3,
+            ),
+            identity=UserIdentityAdapter(consumer_client_id=settings.GATEWAY_CLIENT_ID, max_retries=3),
             session_store=_build_session_store(settings),
-            settings=settings,
+            browser=BrowserAuthorizationAdapter(
+                on_authorization_url=on_authorization_url or _discard_authorization_url
+            ),
+            fallback_broker_url=settings.MANAGER_PROXY_URL,
+            auth_host=settings.AUTH_HOST,
         )
 
     return factory

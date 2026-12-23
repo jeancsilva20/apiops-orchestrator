@@ -14,6 +14,7 @@ from apiops_orchestrator.domain.models.auth_provider_model import AuthProvider
 from apiops_orchestrator.domain.ports.browser_authorization_port import (
     AuthorizationRefusal,
     AuthorizationRejectedError,
+    AuthorizationUnavailability,
     AuthorizationUnavailableError,
 )
 from apiops_orchestrator.infrastructure.exceptions.http_client_exceptions import HttpClientServerError
@@ -141,8 +142,9 @@ def test_issuer_mismatch_rejects_before_any_browser(mock_request):
 def test_discovery_unreachable_is_unavailable(mock_request, failure):
     mock_request.side_effect = failure
     adapter, _ = make_adapter(FakeBrowser())
-    with pytest.raises(AuthorizationUnavailableError):
+    with pytest.raises(AuthorizationUnavailableError) as excinfo:
         adapter.authorize(provider())
+    assert excinfo.value.reason is AuthorizationUnavailability.DISCOVERY
 
 
 @pytest.mark.parametrize(
@@ -153,16 +155,18 @@ def test_discovery_unreachable_is_unavailable(mock_request, failure):
 def test_discovery_outside_the_contract_is_unavailable(mock_request, document):
     mock_request.return_value = document
     adapter, _ = make_adapter(FakeBrowser())
-    with pytest.raises(AuthorizationUnavailableError):
+    with pytest.raises(AuthorizationUnavailableError) as excinfo:
         adapter.authorize(provider())
+    assert excinfo.value.reason is AuthorizationUnavailability.DISCOVERY
 
 
 @patch(MOCK_PATH)
 def test_timeout_without_callback_is_unavailable(mock_request):
     mock_request.return_value = DISCOVERY
     adapter, seen = make_adapter(lambda url: False, timeout=0.3)
-    with pytest.raises(AuthorizationUnavailableError):
+    with pytest.raises(AuthorizationUnavailableError) as excinfo:
         adapter.authorize(provider())
+    assert excinfo.value.reason is AuthorizationUnavailability.TIMEOUT
     assert len(seen) == 1
 
 
@@ -203,8 +207,9 @@ def test_incomplete_callbacks_keep_the_server_waiting(mock_request):
 def test_non_browser_provider_is_refused_without_network():
     with patch(MOCK_PATH) as mock_request:
         adapter, _ = make_adapter(FakeBrowser())
-        with pytest.raises(AuthorizationUnavailableError):
+        with pytest.raises(AuthorizationUnavailableError) as excinfo:
             adapter.authorize(provider(type="gateway_app", issuer=None, clientId=None, scope=None))
+        assert excinfo.value.reason is AuthorizationUnavailability.PROVIDER
         mock_request.assert_not_called()
 
 
@@ -218,3 +223,19 @@ def test_nothing_secret_reaches_the_logs(mock_request, caplog):
     own_logs = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("apiops_orchestrator"))
     for secret in (grant.code, grant.codeVerifier, grant.nonce, browser.urls[0]):
         assert secret not in own_logs
+
+
+@patch(MOCK_PATH)
+def test_no_loopback_port_is_unavailable(mock_request, monkeypatch):
+    import apiops_orchestrator.adapters.outbound.oidc.browser_authorization_adapter as module
+
+    mock_request.return_value = DISCOVERY
+
+    def refuse(*_, **__):
+        raise OSError(98, "Address already in use")
+
+    monkeypatch.setattr(module, "HTTPServer", refuse)
+    adapter, _ = make_adapter(FakeBrowser())
+    with pytest.raises(AuthorizationUnavailableError) as excinfo:
+        adapter.authorize(provider())
+    assert excinfo.value.reason is AuthorizationUnavailability.PORT

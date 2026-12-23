@@ -30,6 +30,9 @@ def _stub_settings(project_root: Path):
     object.__setattr__(settings, "AUTH_HOST", "https://auth.example.com")
     object.__setattr__(settings, "AUTH_LOGIN_PATH", "/cli-2/orq-auth/v1/oauth2/token")
     object.__setattr__(settings, "SEN_CREDENTIALS", None)
+    object.__setattr__(settings, "AUTH_PROVIDERS_PATH", None)
+    object.__setattr__(settings, "GATEWAY_CLIENT_ID", "cli-channel")
+    object.__setattr__(settings, "MANAGER_PROXY_URL", None)
     return settings
 
 
@@ -43,6 +46,35 @@ def test_login_service_factory_uses_package_root_for_session_store(monkeypatch, 
 
     assert service.session_store.session_path == tmp_path / ".sen_session"
     assert service.session_store.directory == tmp_path
+
+
+def test_login_service_factory_wires_the_adapters_from_settings(monkeypatch, tmp_path):
+    settings = _stub_settings(project_root=tmp_path / "repo")
+    object.__setattr__(settings, "PACKAGE_ROOT", tmp_path)
+    object.__setattr__(settings, "MANAGER_PROXY_URL", "https://gw.example.com/broker")
+    monkeypatch.setattr(main_mod, "_load_settings", MagicMock(return_value=settings))
+    seen = []
+
+    service = main_mod.build_login_service_factory()(on_authorization_url=seen.append)
+
+    assert service.auth.auth_host == "https://auth.example.com"
+    assert service.auth.login_path == "/cli-2/orq-auth/v1/oauth2/token"
+    assert service.auth.consumer_client_id == "cli-channel"
+    assert service.identity.consumer_client_id == "cli-channel"
+    assert service.fallback_broker_url == "https://gw.example.com/broker"
+    assert service.auth_host == "https://auth.example.com"
+    service.browser.on_authorization_url("https://idp/authorize")
+    assert seen == ["https://idp/authorize"]
+
+
+def test_login_service_factory_without_a_hook_discards_the_url(monkeypatch, tmp_path):
+    settings = _stub_settings(project_root=tmp_path / "repo")
+    object.__setattr__(settings, "PACKAGE_ROOT", tmp_path)
+    monkeypatch.setattr(main_mod, "_load_settings", MagicMock(return_value=settings))
+
+    service = main_mod.build_login_service_factory()()
+
+    assert service.browser.on_authorization_url("https://idp/authorize") is None
 
 
 def test_session_store_factory_does_not_load_settings(monkeypatch):
